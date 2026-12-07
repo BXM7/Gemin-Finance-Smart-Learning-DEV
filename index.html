@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f3f8ff"><title>GEMIN FINANCE · Smart Learning DEV</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#18304f;background:#f3f8ff}
+*{box-sizing:border-box}body{margin:0 auto;padding:22px 15px 40px;max-width:720px}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+.brand{display:flex;align-items:center;gap:10px}.mark{width:42px;height:42px;border-radius:13px;background:#176fe5;color:white;display:grid;place-items:center;font-weight:900;font-size:22px}
+.brand b{display:block;letter-spacing:.7px}.brand small{font-size:10px;color:#71839d;letter-spacing:1px}
+.env{font-size:11px;font-weight:800;color:#126b43;background:#e2f7eb;border-radius:20px;padding:8px 11px}
+h1{font-size:25px;margin:14px 0 5px}.sub{font-size:13px;color:#71839d;line-height:1.55}
+.card{background:#fff;border:1px solid #e0eaf6;border-radius:18px;padding:16px;margin:14px 0;box-shadow:0 6px 20px #244a780c}
+label{display:block;font-size:12px;color:#647894;margin:12px 0 6px}
+input,select,textarea{width:100%;padding:12px;border:1px solid #d8e4f2;border-radius:11px;background:#f8fbff;color:#18304f;font:inherit;font-size:14px}
+textarea{min-height:125px;resize:vertical;line-height:1.5}
+button{border:0;border-radius:11px;padding:12px 15px;background:#e9f1ff;color:#176bd6;font-size:14px;font-weight:750}
+button.primary{background:#176fe5;color:#fff}button:disabled{opacity:.5}
+.actions{display:flex;gap:9px;margin-top:12px}.actions button{flex:1}
+.status{font-size:12px;line-height:1.5;color:#687c97;white-space:pre-wrap;margin-top:10px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.mem{padding:11px 0;border-top:1px solid #edf1f7;font-size:13px}.mem b{display:block}.muted{font-size:11px;color:#7b8da5}
+.hidden{display:none!important}
+.warning{font-size:12px;color:#855b12;background:#fff6df;padding:10px;border-radius:10px;line-height:1.5}
+</style>
+</head>
+<body>
+<header><div class="brand"><div class="mark">G</div><div><b>GEMIN FINANCE</b><small>SMART LEARNING WORKSPACE</small></div></div><span class="env">DEV ONLY</span></header>
+<h1>Smart Learning · DEV</h1><div class="sub">Test merchant-category learning using a sample notification. This page connects only to the separate DEV Supabase project.</div>
+<section class="card" id="authCard">
+ <b>Sign in to DEV</b>
+ <label for="email">Owner email</label><input id="email" type="email" autocomplete="email" value="bmountha96@gmail.com">
+ <div class="actions"><button class="primary" id="sendLink">Send sign-in link</button><button id="logout" class="hidden">Sign out</button></div>
+ <div class="status" id="authStatus">Use your authorized owner email. Production session is not used here.</div>
+</section>
+<main id="workspace" class="hidden">
+ <section class="card">
+  <b>1 · Sample notification</b>
+  <label for="raw">Notification text</label>
+  <textarea id="raw" spellcheck="false">Transaction alert
+Merchant: Coffee House
+Amount: 45000 LAK</textarea>
+  <label for="category">2 · Choose category</label>
+  <select id="category"><option value="">Loading categories…</option></select>
+  <div class="warning">Learning writes one merchant-memory record in DEV when you press Learn. It does not create a Ledger transaction or read the Production inbox.</div>
+  <div class="actions"><button class="primary" id="learn">Learn this merchant</button><button id="reload">Refresh memory</button></div>
+  <div class="status" id="learnStatus"></div>
+ </section>
+ <section class="card">
+  <div class="row"><b>3 · Learned merchant memory</b><span class="muted" id="memoryCount">—</span></div>
+  <div id="memory"><div class="status">Loading…</div></div>
+ </section>
+</main>
+<script type="module">
+import {createClient} from "https://esm.sh/@supabase/supabase-js@2";
+const SUPABASE_URL="https://adtuquedgpfviwyhvswu.supabase.co";
+const SUPABASE_KEY="sb_publishable_rtCln_ZWaDd5TmvNMXuiKg_GYYTcuAg";
+const OWNER_EMAIL="bmountha96@gmail.com";
+const supabase=createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:"gemin-smart-learning-dev-auth"}});
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function show(s){
+ const allowed=!!s?.user&&s.user.email?.toLowerCase()===OWNER_EMAIL;
+ $("workspace").classList.toggle("hidden",!allowed);
+ $("sendLink").classList.toggle("hidden",allowed);$("logout").classList.toggle("hidden",!allowed);
+ $("authStatus").textContent=allowed?"Signed in to DEV as "+s.user.email:s?.user?"This account is not authorized.":"Sign in to the isolated DEV workspace.";
+}
+async function loadCategories(){
+ const {data,error}=await supabase.from("categories").select("category_id,category_name,flow_type,status,is_active").eq("status","ACTIVE").eq("is_active",1).order("category_name");
+ if(error)throw error;
+ $("category").innerHTML='<option value="">Select category</option>'+(data||[]).map(x=>'<option value="'+esc(x.category_id)+'" data-flow="'+esc(x.flow_type)+'">'+esc(x.category_name)+' · '+esc(x.flow_type)+'</option>').join("");
+}
+async function loadMemory(){
+ const {data,error}=await supabase.from("gemin_merchant_memory").select("merchant_name,merchant_key,flow_type,category_id,confirmation_count,first_confirmed_at,last_confirmed_at").order("last_confirmed_at",{ascending:false});
+ if(error)throw error;
+ const rows=data||[];$("memoryCount").textContent=rows.length+" records";
+ if(!rows.length){$("memory").innerHTML='<div class="status">No learned merchants yet.</div>';return;}
+ $("memory").innerHTML=rows.map(x=>'<div class="mem"><div class="row"><b>'+esc(x.merchant_name)+'</b><b>× '+esc(x.confirmation_count)+'</b></div><div class="muted">'+esc(x.flow_type)+' · '+esc(x.category_id)+' · '+esc(x.merchant_key)+'</div></div>').join("");
+}
+$("sendLink").addEventListener("click",async()=>{
+ const email=$("email").value.trim().toLowerCase();
+ if(email!==OWNER_EMAIL){$("authStatus").textContent="Use the authorized owner email.";return;}
+ $("authStatus").textContent="Sending secure sign-in link…";
+ const {error}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:location.href.split("?")[0]}});
+ $("authStatus").textContent=error?"Sign-in failed: "+error.message:"Link sent. Open the email on this device to sign in to DEV.";
+});
+$("logout").addEventListener("click",async()=>{await supabase.auth.signOut();show(null);});
+$("learn").addEventListener("click",async()=>{
+ const categoryId=$("category").value,raw=$("raw").value.trim();
+ if(!categoryId){$("learnStatus").textContent="Choose a category first.";return;}
+ if(!raw){$("learnStatus").textContent="Enter a sample notification.";return;}
+ const btn=$("learn");btn.disabled=true;$("learnStatus").textContent="Saving merchant memory to DEV…";
+ try{
+  const {data:{user},error:userError}=await supabase.auth.getUser();if(userError||!user)throw userError||new Error("Please sign in again.");
+  const flow=$("category").selectedOptions[0]?.dataset.flow;
+  const direction=flow==="INCOME"?"IN":"OUT";
+  const {data,error}=await supabase.rpc("gemin_learn_merchant_category",{p_owner_id:user.id,p_raw_notification:raw,p_category_id:categoryId,p_direction:direction});
+  if(error)throw error;
+  $("learnStatus").textContent=JSON.stringify(data);
+  await loadMemory();
+ }catch(e){$("learnStatus").textContent="Learning failed: "+e.message;}
+ finally{btn.disabled=false;}
+});
+$("reload").addEventListener("click",async()=>{try{await loadMemory();$("learnStatus").textContent="Memory refreshed from DEV.";}catch(e){$("learnStatus").textContent=e.message;}});
+const {data:{session:initial}}=await supabase.auth.getSession();show(initial);
+if(initial?.user?.email?.toLowerCase()===OWNER_EMAIL){try{await loadCategories();await loadMemory();}catch(e){$("learnStatus").textContent=e.message;}}
+supabase.auth.onAuthStateChange(async(_event,s)=>{show(s);if(s?.user?.email?.toLowerCase()===OWNER_EMAIL){try{await loadCategories();await loadMemory();}catch(e){$("learnStatus").textContent=e.message;}}});
+</script>
+</body></html>
