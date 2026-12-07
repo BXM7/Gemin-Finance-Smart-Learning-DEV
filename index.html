@@ -143,7 +143,11 @@ $("learn").addEventListener("click",async()=>{
   const previewDirection=$("pvDirection").textContent.split(" · ")[0];
   if(previewDirection==="Conflict")throw new Error("Direction is ambiguous: both Payment and Received were detected. Check the notification before learning.");
   const detectedFlow=previewDirection==="IN"?"INCOME":previewDirection==="OUT"?"EXPENSE":null;
-  if(detectedFlow&&flow!==detectedFlow)throw new Error("Category flow does not match detected direction ("+previewDirection+"). Choose a "+detectedFlow+" category before learning.");
+  const merchantKey=$("pvKey").textContent.trim();
+  const {data:existingMemory,error:memoryError}=await supabase.from("gemin_merchant_memory").select("merchant_key,flow_type,category_id").eq("merchant_key",merchantKey).maybeSingle();
+  if(memoryError)throw memoryError;
+  const hasExistingMerchant=!!existingMemory;
+  if(detectedFlow&&flow!==detectedFlow&&!hasExistingMerchant)throw new Error("Category flow does not match detected direction ("+previewDirection+"). Choose a "+detectedFlow+" category before learning.");
   const direction=detectedFlow==="INCOME"?"IN":detectedFlow==="EXPENSE"?"OUT":(flow==="INCOME"?"IN":"OUT");
   const {data,error}=await supabase.rpc("gemin_learn_merchant_category",{p_owner_id:user.id,p_raw_notification:raw,p_category_id:categoryId,p_direction:direction});
   if(error)throw error;
