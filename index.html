@@ -46,6 +46,7 @@ Amount: 45000 LAK</textarea>
    <div class="mem"><span class="muted">Merchant</span><b id="pvMerchant">Not detected</b></div>
    <div class="mem"><span class="muted">Normalized key</span><b id="pvKey">—</b></div>
    <div class="mem"><span class="muted">Amount / Currency</span><b id="pvAmount">Not detected</b></div>
+   <div class="mem"><span class="muted">Direction (preview)</span><b id="pvDirection">Unknown</b></div>
    <div class="mem"><span class="muted">Reference</span><b id="pvReference">Not detected</b></div>
    <div class="mem"><span class="muted">Terminal ID</span><b id="pvTerminal">Not detected</b></div>
    <div class="muted">Preview only. Merchant detection requires an explicit Merchant or Merchant reference field.</div>
@@ -81,6 +82,9 @@ function previewExtraction(){
  $("pvMerchant").textContent=merchant||"Not detected";
  $("pvKey").textContent=key||"—";
  $("pvAmount").textContent=amountMatch?(amountMatch[1].replace(/,/g,"")+(amountMatch[2]?" "+amountMatch[2].toUpperCase():"")):"Not detected";
+ const amountText=amountMatch?.[1]?.replace(/,/g,"");
+ const direction=amountText?(amountText.startsWith("-")?"OUT":amountText.startsWith("+")?"IN":"Unknown"):"Unknown";
+ $("pvDirection").textContent=direction+(direction==="Unknown"?" · needs confirmation":" · inferred from sign");
  $("pvReference").textContent=referenceMatch?referenceMatch[1]:"Not detected";
  $("pvTerminal").textContent=terminalMatch?terminalMatch[1]:"Not detected";
  $("parseState").textContent=merchant?"Merchant detected":"Merchant missing";
