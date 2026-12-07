@@ -66,7 +66,7 @@ function previewExtraction(){
  const merchant=(merchantMatch?.[1]||"").trim().normalize("NFC").replace(/\s+/gu," ");
  const key=merchant.toLocaleLowerCase().replace(/[\s\p{P}]+/gu,"");
  const amountMatch=raw.match(/(?:amount|transaction amount|ยอดเงิน|ຈຳນວນເງິນ)\s*[:：]?\s*([-+]?\d[\d,]*(?:\.\d{1,2})?)\s*(LAK|THB|USD|CNY)?/i);
- const referenceMatch=raw.match(/(?:^|\\n)\\s*reference\\s*[:：]?\\s*([A-Z0-9-]{4,})/im);
+ const referenceMatch=raw.match(/(?:^|\n)\s*reference\s*[:：]?\s*([A-Z0-9-]{4,})/im);
  const terminalMatch=raw.match(/terminal\s*id\s*[:：]?\s*([A-Z0-9-]+)/i);
  $("pvMerchant").textContent=merchant||"Not detected";
  $("pvKey").textContent=key||"—";
