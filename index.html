@@ -41,6 +41,15 @@ button.primary{background:#176fe5;color:#fff}button:disabled{opacity:.5}
   <textarea id="raw" spellcheck="false">Transaction alert
 Merchant: Coffee House
 Amount: 45000 LAK</textarea>
+  <div class="card" style="margin:12px 0;background:#f8fbff;box-shadow:none">
+   <div class="row"><b>Extraction preview</b><span class="muted" id="parseState">Waiting</span></div>
+   <div class="mem"><span class="muted">Merchant</span><b id="pvMerchant">Not detected</b></div>
+   <div class="mem"><span class="muted">Normalized key</span><b id="pvKey">—</b></div>
+   <div class="mem"><span class="muted">Amount / Currency</span><b id="pvAmount">Not detected</b></div>
+   <div class="mem"><span class="muted">Reference</span><b id="pvReference">Not detected</b></div>
+   <div class="mem"><span class="muted">Terminal ID</span><b id="pvTerminal">Not detected</b></div>
+   <div class="muted">Preview only. Merchant detection requires an explicit Merchant or Merchant reference field.</div>
+  </div>
   <label for="category">2 · Choose category</label>
   <select id="category"><option value="">Loading categories…</option></select>
   <div class="warning">Learning writes one merchant-memory record in DEV when you press Learn. It does not create a Ledger transaction or read the Production inbox.</div>
@@ -61,6 +70,7 @@ const supabase=createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function previewExtraction(){
+ if(!$("pvMerchant")||!$("learn"))return;
  const raw=$("raw").value;
  const merchantMatch=raw.match(/Merchant(?: reference)?\s*:\s*([^\r\n]+)/i);
  const merchant=(merchantMatch?.[1]||"").trim().normalize("NFC").replace(/\s+/gu," ");
@@ -130,7 +140,9 @@ $("learn").addEventListener("click",async()=>{
  finally{btn.disabled=false;}
 });
 $("reload").addEventListener("click",async()=>{try{await loadMemory();$("learnStatus").textContent="Memory refreshed from DEV.";}catch(e){$("learnStatus").textContent=e.message;}});
-const {data:{session:initial}}=await supabase.auth.getSession();show(initial);
+const {data:{session:initial},error:sessionError}=await supabase.auth.getSession();
+show(initial);
+if(sessionError)$("authStatus").textContent="Session check failed: "+sessionError.message;
 if(initial?.user?.email?.toLowerCase()===OWNER_EMAIL){try{await loadCategories();await loadMemory();}catch(e){$("learnStatus").textContent=e.message;}}
 supabase.auth.onAuthStateChange(async(_event,s)=>{show(s);if(s?.user?.email?.toLowerCase()===OWNER_EMAIL){try{await loadCategories();await loadMemory();}catch(e){$("learnStatus").textContent=e.message;}}});
 </script>
