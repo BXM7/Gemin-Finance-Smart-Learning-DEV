@@ -83,8 +83,21 @@ function previewExtraction(){
  $("pvKey").textContent=key||"—";
  $("pvAmount").textContent=amountMatch?(amountMatch[1].replace(/,/g,"")+(amountMatch[2]?" "+amountMatch[2].toUpperCase():"")):"Not detected";
  const amountText=amountMatch?.[1]?.replace(/,/g,"");
- const direction=amountText?(amountText.startsWith("-")?"OUT":amountText.startsWith("+")?"IN":"Unknown"):"Unknown";
- $("pvDirection").textContent=direction+(direction==="Unknown"?" · needs confirmation":" · inferred from sign");
+ const hasPayment=/\\bpayment\\b/i.test(raw);
+ const hasReceived=/\\breceived\\b/i.test(raw);
+ let direction="Unknown", directionSource="needs confirmation";
+ if(hasPayment!==hasReceived){
+  direction=hasPayment?"OUT":"IN";
+  directionSource=hasPayment?"keyword: Payment":"keyword: Received";
+ }else if(hasPayment&&hasReceived){
+  direction="Conflict";
+  directionSource="Payment and Received both found";
+ }else if(amountText?.startsWith("-")){
+  direction="OUT";directionSource="inferred from amount sign";
+ }else if(amountText?.startsWith("+")){
+  direction="IN";directionSource="inferred from amount sign";
+ }
+ $("pvDirection").textContent=direction+" · "+directionSource;
  $("pvReference").textContent=referenceMatch?referenceMatch[1]:"Not detected";
  $("pvTerminal").textContent=terminalMatch?terminalMatch[1]:"Not detected";
  $("parseState").textContent=merchant?"Merchant detected":"Merchant missing";
@@ -127,7 +140,11 @@ $("learn").addEventListener("click",async()=>{
  try{
   const {data:{user},error:userError}=await supabase.auth.getUser();if(userError||!user)throw userError||new Error("Please sign in again.");
   const flow=$("category").selectedOptions[0]?.dataset.flow;
-  const direction=flow==="INCOME"?"IN":"OUT";
+  const previewDirection=$("pvDirection").textContent.split(" · ")[0];
+  if(previewDirection==="Conflict")throw new Error("Direction is ambiguous: both Payment and Received were detected. Check the notification before learning.");
+  const detectedFlow=previewDirection==="IN"?"INCOME":previewDirection==="OUT"?"EXPENSE":null;
+  if(detectedFlow&&flow!==detectedFlow)throw new Error("Category flow does not match detected direction ("+previewDirection+"). Choose a "+detectedFlow+" category before learning.");
+  const direction=detectedFlow==="INCOME"?"IN":detectedFlow==="EXPENSE"?"OUT":(flow==="INCOME"?"IN":"OUT");
   const {data,error}=await supabase.rpc("gemin_learn_merchant_category",{p_owner_id:user.id,p_raw_notification:raw,p_category_id:categoryId,p_direction:direction});
   if(error)throw error;
   if(data?.learned===true && data?.used_existing_category){
