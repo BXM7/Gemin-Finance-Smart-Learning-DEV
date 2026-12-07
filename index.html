@@ -82,7 +82,7 @@ $("sendLink").addEventListener("click",async()=>{
  const email=$("email").value.trim().toLowerCase();
  if(email!==OWNER_EMAIL){$("authStatus").textContent="Use the authorized owner email.";return;}
  $("authStatus").textContent="Sending secure sign-in link…";
- const {error}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:location.href.split("?")[0]}});
+ const {error}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:"https://bxm7.github.io/Gemin-Finance-Smart-Learning-DEV/"}});
  $("authStatus").textContent=error?"Sign-in failed: "+error.message:"Link sent. Open the email on this device to sign in to DEV.";
 });
 $("logout").addEventListener("click",async()=>{await supabase.auth.signOut();show(null);});
