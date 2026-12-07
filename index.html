@@ -102,7 +102,9 @@ $("sendLink").addEventListener("click",async()=>{
  const {error}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:"https://bxm7.github.io/Gemin-Finance-Smart-Learning-DEV/"}});
  $("authStatus").textContent=error?"Sign-in failed: "+error.message:"Link sent. Open the email on this device to sign in to DEV.";
 });
-$("logout").addEventListener("click",async()=>{await supabase.auth.signOut();show(null);});\n$("raw").addEventListener("input",previewExtraction);\npreviewExtraction();
+$("logout").addEventListener("click",async()=>{await supabase.auth.signOut();show(null);});
+$("raw").addEventListener("input",previewExtraction);
+previewExtraction();
 $("learn").addEventListener("click",async()=>{
  const categoryId=$("category").value,raw=$("raw").value.trim();
  if(!categoryId){$("learnStatus").textContent="Choose a category first.";return;}
