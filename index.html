@@ -83,8 +83,8 @@ function previewExtraction(){
  $("pvKey").textContent=key||"—";
  $("pvAmount").textContent=amountMatch?(amountMatch[1].replace(/,/g,"")+(amountMatch[2]?" "+amountMatch[2].toUpperCase():"")):"Not detected";
  const amountText=amountMatch?.[1]?.replace(/,/g,"");
- const hasPayment=/\\bpayment\\b/i.test(raw);
- const hasReceived=/\\breceived\\b/i.test(raw);
+ const hasPayment=/\bpayment\b/i.test(raw);
+ const hasReceived=/\breceived\b/i.test(raw);
  let direction="Unknown", directionSource="needs confirmation";
  if(hasPayment!==hasReceived){
   direction=hasPayment?"OUT":"IN";
