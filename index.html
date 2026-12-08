@@ -54,8 +54,10 @@ Amount: 45000 LAK</textarea>
   <label for="category">2 · Choose category</label>
   <select id="category"><option value="">Loading categories…</option></select>
   <div class="warning">Learning writes one merchant-memory record in DEV when you press Learn. It does not create a Ledger transaction or read the Production inbox.</div>
-  <div class="actions"><button class="primary" id="learn">Learn this merchant</button><button id="reload">Refresh memory</button></div>
+  <div class="actions"><button id="lookup">Find learned category</button><button class="primary" id="learn">Learn this merchant</button></div>
+  <div class="status" id="lookupStatus">Lookup checks DEV Merchant Memory only. A suggestion never creates a Ledger transaction.</div>
   <div class="status" id="learnStatus"></div>
+  <div class="actions"><button id="reload">Refresh memory</button></div>
  </section>
  <section class="card">
   <div class="row"><b>3 · Learned merchant memory</b><span class="muted" id="memoryCount">—</span></div>
@@ -131,8 +133,24 @@ $("sendLink").addEventListener("click",async()=>{
  $("authStatus").textContent=error?"Sign-in failed: "+error.message:"Link sent. Open the email on this device to sign in to DEV.";
 });
 $("logout").addEventListener("click",async()=>{await supabase.auth.signOut();show(null);});
-$("raw").addEventListener("input",previewExtraction);
+$("raw").addEventListener("input",()=>{previewExtraction();$("lookupStatus").textContent="Notification changed. Run lookup to check learned memory.";$("learnStatus").textContent="";});
 previewExtraction();
+$("lookup").addEventListener("click",async()=>{
+ const raw=$("raw").value.trim();
+ if(!raw){$("lookupStatus").textContent="Enter a notification first.";return;}
+ const btn=$("lookup");btn.disabled=true;$("lookupStatus").textContent="Searching DEV Merchant Memory…";
+ try{
+  const {data:{user},error:userError}=await supabase.auth.getUser();if(userError||!user)throw userError||new Error("Please sign in again.");
+  const {data,error}=await supabase.rpc("gemin_lookup_merchant_category",{p_owner_id:user.id,p_raw_notification:raw});
+  if(error)throw error;
+  if(!data?.found){$("lookupStatus").textContent="No learned merchant match. Keep this notification in Review; do not guess a category.";return;}
+  const option=[...$("category").options].find(o=>o.value===data.category_id);
+  if(option){$("category").value=data.category_id;}
+  const terminalText=data.terminal_id?(data.terminal_known?"Known terminal "+data.terminal_id:"New terminal "+data.terminal_id):"No Terminal ID in this notification";
+  $("lookupStatus").textContent="MATCH FOUND: "+data.merchant+" · "+data.flow_type+" · "+(option?.textContent||data.category_id)+". Confirmations: "+data.confirmation_count+". "+terminalText+". Suggested only; no transaction was created.";
+ }catch(e){$("lookupStatus").textContent="Lookup failed: "+e.message;}
+ finally{btn.disabled=false;}
+});
 $("learn").addEventListener("click",async()=>{
  const categoryId=$("category").value,raw=$("raw").value.trim();
  if(!categoryId){$("learnStatus").textContent="Choose a category first.";return;}
