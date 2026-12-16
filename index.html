@@ -133,24 +133,47 @@ $("sendLink").addEventListener("click",async()=>{
  $("authStatus").textContent=error?"Sign-in failed: "+error.message:"Link sent. Open the email on this device to sign in to DEV.";
 });
 $("logout").addEventListener("click",async()=>{await supabase.auth.signOut();show(null);});
-$("raw").addEventListener("input",()=>{previewExtraction();$("lookupStatus").textContent="Notification changed. Run lookup to check learned memory.";$("learnStatus").textContent="";});
-previewExtraction();
-$("lookup").addEventListener("click",async()=>{
+let lookupTimer=null,lookupSequence=0;
+async function performLookup({automatic=false}={}){
  const raw=$("raw").value.trim();
+ const seq=++lookupSequence;
  if(!raw){$("lookupStatus").textContent="Enter a notification first.";return;}
- const btn=$("lookup");btn.disabled=true;$("lookupStatus").textContent="Searching DEV Merchant Memory…";
+ const merchant=$("pvMerchant").textContent;
+ if(merchant==="Not detected"){$("category").value="";$("lookupStatus").textContent="Merchant not detected. Keep this notification in Review; do not guess a category.";return;}
+ const btn=$("lookup");
+ if(!automatic)btn.disabled=true;
+ $("lookupStatus").textContent=automatic?"Checking learned merchant automatically…":"Searching DEV Merchant Memory…";
  try{
   const {data:{user},error:userError}=await supabase.auth.getUser();if(userError||!user)throw userError||new Error("Please sign in again.");
   const {data,error}=await supabase.rpc("gemin_lookup_merchant_category",{p_owner_id:user.id,p_raw_notification:raw});
+  if(seq!==lookupSequence)return;
   if(error)throw error;
-  if(!data?.found){$("lookupStatus").textContent="No learned merchant match. Keep this notification in Review; do not guess a category.";return;}
+  if(!data?.found){$("category").value="";$("lookupStatus").textContent="NO MATCH: "+(data?.merchant||"Merchant")+". Keep this notification in Review; do not guess a category.";return;}
   const option=[...$("category").options].find(o=>o.value===data.category_id);
-  if(option){$("category").value=data.category_id;}
+  const detectedDirection=$("pvDirection").textContent.split(" · ")[0];
+  const detectedFlow=detectedDirection==="IN"?"INCOME":detectedDirection==="OUT"?"EXPENSE":null;
+  if(detectedDirection==="Conflict"||(detectedFlow&&detectedFlow!==data.flow_type)){
+   $("category").value="";
+   $("lookupStatus").textContent="REVIEW REQUIRED: learned merchant flow is "+data.flow_type+", but notification direction is "+(detectedDirection==="Conflict"?"conflicting":detectedDirection)+". No category was selected. Check the notification manually.";
+   return;
+  }
+  if(!option){$("category").value="";$("lookupStatus").textContent="Merchant found, but its learned category is not available in the active DEV category list. Keep in Review.";return;}
+  $("category").value=data.category_id;
   const terminalText=data.terminal_id?(data.terminal_known?"Known terminal "+data.terminal_id:"New terminal "+data.terminal_id):"No Terminal ID in this notification";
-  $("lookupStatus").textContent="MATCH FOUND: "+data.merchant+" · "+data.flow_type+" · "+(option?.textContent||data.category_id)+". Confirmations: "+data.confirmation_count+". "+terminalText+". Suggested only; no transaction was created.";
- }catch(e){$("lookupStatus").textContent="Lookup failed: "+e.message;}
- finally{btn.disabled=false;}
+  $("lookupStatus").textContent=(automatic?"AUTO MATCH FOUND: ":"MATCH FOUND: ")+data.merchant+" · "+data.flow_type+" · "+option.textContent+". Confirmations: "+data.confirmation_count+". "+terminalText+". Suggested only; user confirmation is still required. No transaction was created.";
+ }catch(e){if(seq===lookupSequence)$("lookupStatus").textContent="Lookup failed: "+e.message;}
+ finally{if(!automatic)btn.disabled=false;}
+}
+$("raw").addEventListener("input",()=>{
+ previewExtraction();
+ clearTimeout(lookupTimer);lookupSequence++;
+ $("category").value="";
+ $("lookupStatus").textContent="Notification changed. Checking learned merchant automatically…";
+ $("learnStatus").textContent="";
+ lookupTimer=setTimeout(()=>performLookup({automatic:true}),450);
 });
+previewExtraction();
+$("lookup").addEventListener("click",()=>performLookup());
 $("learn").addEventListener("click",async()=>{
  const categoryId=$("category").value,raw=$("raw").value.trim();
  if(!categoryId){$("learnStatus").textContent="Choose a category first.";return;}
@@ -187,7 +210,7 @@ $("reload").addEventListener("click",async()=>{try{await loadMemory();$("learnSt
 const {data:{session:initial},error:sessionError}=await supabase.auth.getSession();
 show(initial);
 if(sessionError)$("authStatus").textContent="Session check failed: "+sessionError.message;
-if(initial?.user?.email?.toLowerCase()===OWNER_EMAIL){try{await loadCategories();await loadMemory();}catch(e){$("learnStatus").textContent=e.message;}}
-supabase.auth.onAuthStateChange(async(_event,s)=>{show(s);if(s?.user?.email?.toLowerCase()===OWNER_EMAIL){try{await loadCategories();await loadMemory();}catch(e){$("learnStatus").textContent=e.message;}}});
+if(initial?.user?.email?.toLowerCase()===OWNER_EMAIL){try{await loadCategories();await loadMemory();await performLookup({automatic:true});}catch(e){$("learnStatus").textContent=e.message;}}
+supabase.auth.onAuthStateChange(async(_event,s)=>{show(s);if(s?.user?.email?.toLowerCase()===OWNER_EMAIL){try{await loadCategories();await loadMemory();await performLookup({automatic:true});}catch(e){$("learnStatus").textContent=e.message;}}});
 </script>
 </body></html>
