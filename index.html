@@ -22,7 +22,7 @@ button.primary{background:#176fe5;color:#fff}button:disabled{opacity:.5}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .mem{padding:11px 0;border-top:1px solid #edf1f7;font-size:13px}.mem b{display:block}.muted{font-size:11px;color:#7b8da5}
 .hidden{display:none!important}
-.warning{font-size:12px;color:#855b12;background:#fff6df;padding:10px;border-radius:10px;line-height:1.5}
+.warning{font-size:12px;color:#855b12;background:#fff6df;padding:10px;border-radius:10px;line-height:1.5}.reviewBox{margin:12px 0;padding:12px;border-radius:12px;background:#f8fbff;border:1px solid #dfeaf7}.reviewTitle{font-size:12px;font-weight:850;letter-spacing:.4px}.reviewReady{color:#126b43}.reviewHold{color:#a45b16}.reviewReasons{font-size:12px;line-height:1.55;color:#687c97;margin-top:6px}
 </style>
 </head>
 <body>
@@ -56,6 +56,7 @@ Amount: 45000 LAK</textarea>
   <div class="warning">Learning writes one merchant-memory record in DEV when you press Learn. It does not create a Ledger transaction or read the Production inbox.</div>
   <div class="actions"><button id="lookup">Find learned category</button><button class="primary" id="learn">Learn this merchant</button></div>
   <div class="status" id="lookupStatus">Lookup checks DEV Merchant Memory only. A suggestion never creates a Ledger transaction.</div>
+  <div class="reviewBox"><div class="row"><span class="reviewTitle">REVIEW DECISION</span><b class="reviewHold" id="reviewState">WAITING</b></div><div class="reviewReasons" id="reviewReasons">Paste a notification to check required fields and learned merchant memory.</div></div>
   <div class="status" id="learnStatus"></div>
   <div class="actions"><button id="reload">Refresh memory</button></div>
  </section>
@@ -106,6 +107,25 @@ function previewExtraction(){
  $("parseState").textContent=merchant?"Merchant detected":"Merchant missing";
  $("parseState").style.color=merchant?"#126b43":"#a45b16";
  $("learn").disabled=!merchant;
+ const reasons=getReviewReasons();
+ setReview(reasons.length?"NEEDS REVIEW":"CHECKING MEMORY",reasons.length?reasons:["Required fields detected; checking learned merchant memory."]);
+}
+function setReview(state,reasons){
+ $("reviewState").textContent=state;
+ $("reviewState").className=state==="SUGGESTION READY"?"reviewReady":"reviewHold";
+ $("reviewReasons").textContent=reasons.join(" · ")||"No review issues detected.";
+}
+function getReviewReasons(){
+ const raw=$("raw").value;
+ const reasons=[];
+ if($("pvMerchant").textContent==="Not detected")reasons.push("Merchant missing");
+ if($("pvAmount").textContent==="Not detected")reasons.push("Amount missing");
+ else if(!/\b(LAK|THB|USD|CNY)\b/i.test($("pvAmount").textContent))reasons.push("Currency missing");
+ const direction=$("pvDirection").textContent.split(" · ")[0];
+ if(direction==="Unknown")reasons.push("Direction not identified");
+ if(direction==="Conflict")reasons.push("Conflicting direction keywords");
+ if(!raw.trim())reasons.push("Notification is empty");
+ return reasons;
 }
 function show(s){
  const allowed=!!s?.user&&s.user.email?.toLowerCase()===OWNER_EMAIL;
@@ -148,19 +168,22 @@ async function performLookup({automatic=false}={}){
   const {data,error}=await supabase.rpc("gemin_lookup_merchant_category",{p_owner_id:user.id,p_raw_notification:raw});
   if(seq!==lookupSequence)return;
   if(error)throw error;
-  if(!data?.found){$("category").value="";$("lookupStatus").textContent="NO MATCH: "+(data?.merchant||"Merchant")+". Keep this notification in Review; do not guess a category.";return;}
+  if(!data?.found){$("category").value="";$("lookupStatus").textContent="NO MATCH: "+(data?.merchant||"Merchant")+". Keep this notification in Review; do not guess a category.";setReview("NEEDS REVIEW",[...getReviewReasons(),"Merchant has not been learned"]);return;}
   const option=[...$("category").options].find(o=>o.value===data.category_id);
   const detectedDirection=$("pvDirection").textContent.split(" · ")[0];
   const detectedFlow=detectedDirection==="IN"?"INCOME":detectedDirection==="OUT"?"EXPENSE":null;
   if(detectedDirection==="Conflict"||(detectedFlow&&detectedFlow!==data.flow_type)){
    $("category").value="";
    $("lookupStatus").textContent="REVIEW REQUIRED: learned merchant flow is "+data.flow_type+", but notification direction is "+(detectedDirection==="Conflict"?"conflicting":detectedDirection)+". No category was selected. Check the notification manually.";
+   setReview("NEEDS REVIEW",[...getReviewReasons(),"Learned flow and detected direction do not agree"]);
    return;
   }
-  if(!option){$("category").value="";$("lookupStatus").textContent="Merchant found, but its learned category is not available in the active DEV category list. Keep in Review.";return;}
+  if(!option){$("category").value="";$("lookupStatus").textContent="Merchant found, but its learned category is not available in the active DEV category list. Keep in Review.";setReview("NEEDS REVIEW",[...getReviewReasons(),"Learned category is unavailable"]);return;}
   $("category").value=data.category_id;
   const terminalText=data.terminal_id?(data.terminal_known?"Known terminal "+data.terminal_id:"New terminal "+data.terminal_id):"No Terminal ID in this notification";
   $("lookupStatus").textContent=(automatic?"AUTO MATCH FOUND: ":"MATCH FOUND: ")+data.merchant+" · "+data.flow_type+" · "+option.textContent+". Confirmations: "+data.confirmation_count+". "+terminalText+". Suggested only; user confirmation is still required. No transaction was created.";
+  const reviewReasons=getReviewReasons();
+  setReview(reviewReasons.length?"NEEDS REVIEW":"SUGGESTION READY",reviewReasons.length?reviewReasons:["Known merchant and category match. Review the amount and confirm the category before use."] );
  }catch(e){if(seq===lookupSequence)$("lookupStatus").textContent="Lookup failed: "+e.message;}
  finally{if(!automatic)btn.disabled=false;}
 }
@@ -169,10 +192,12 @@ $("raw").addEventListener("input",()=>{
  clearTimeout(lookupTimer);lookupSequence++;
  $("category").value="";
  $("lookupStatus").textContent="Notification changed. Checking learned merchant automatically…";
+ setReview("CHECKING MEMORY",getReviewReasons().length?getReviewReasons():["Checking merchant memory."]);
  $("learnStatus").textContent="";
  lookupTimer=setTimeout(()=>performLookup({automatic:true}),450);
 });
 previewExtraction();
+setReview("WAITING",getReviewReasons());
 $("lookup").addEventListener("click",()=>performLookup());
 $("learn").addEventListener("click",async()=>{
  const categoryId=$("category").value,raw=$("raw").value.trim();
