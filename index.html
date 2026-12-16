@@ -55,6 +55,8 @@ Amount: 45000 LAK</textarea>
   <select id="category"><option value="">Loading categories…</option></select>
   <div class="warning">Learning writes one merchant-memory record in DEV when you press Learn. It does not create a Ledger transaction or read the Production inbox.</div>
   <div class="actions"><button id="lookup">Find learned category</button><button class="primary" id="learn">Learn this merchant</button></div>
+  <div class="actions"><button id="confirmSuggestion" class="primary hidden" disabled>Confirm suggested category</button></div>
+  <div class="muted">Confirming records your feedback in DEV Merchant Memory only. It does not create a transaction.</div>
   <div class="status" id="lookupStatus">Lookup checks DEV Merchant Memory only. A suggestion never creates a Ledger transaction.</div>
   <div class="reviewBox"><div class="row"><span class="reviewTitle">REVIEW DECISION</span><b class="reviewHold" id="reviewState">WAITING</b></div><div class="reviewReasons" id="reviewReasons">Paste a notification to check required fields and learned merchant memory.</div></div>
   <div class="status" id="learnStatus"></div>
@@ -114,6 +116,9 @@ function setReview(state,reasons){
  $("reviewState").textContent=state;
  $("reviewState").className=state==="SUGGESTION READY"?"reviewReady":"reviewHold";
  $("reviewReasons").textContent=reasons.join(" · ")||"No review issues detected.";
+ $("confirmSuggestion").classList.toggle("hidden",state!=="SUGGESTION READY");
+ $("confirmSuggestion").disabled=state!=="SUGGESTION READY"||!lastSuggestion||confirmedNotification===lastSuggestion.raw;
+ $("confirmSuggestion").textContent=confirmedNotification===lastSuggestion?.raw?"Feedback recorded":"Confirm suggested category";
 }
 function getReviewReasons(){
  const raw=$("raw").value;
@@ -153,7 +158,7 @@ $("sendLink").addEventListener("click",async()=>{
  $("authStatus").textContent=error?"Sign-in failed: "+error.message:"Link sent. Open the email on this device to sign in to DEV.";
 });
 $("logout").addEventListener("click",async()=>{await supabase.auth.signOut();show(null);});
-let lookupTimer=null,lookupSequence=0;
+let lookupTimer=null,lookupSequence=0,lastSuggestion=null,confirmedNotification=null;
 async function performLookup({automatic=false}={}){
  const raw=$("raw").value.trim();
  const seq=++lookupSequence;
@@ -180,6 +185,8 @@ async function performLookup({automatic=false}={}){
   }
   if(!option){$("category").value="";$("lookupStatus").textContent="Merchant found, but its learned category is not available in the active DEV category list. Keep in Review.";setReview("NEEDS REVIEW",[...getReviewReasons(),"Learned category is unavailable"]);return;}
   $("category").value=data.category_id;
+  lastSuggestion={raw,category_id:data.category_id,flow_type:data.flow_type,merchant:data.merchant};
+  confirmedNotification=null;
   const terminalText=data.terminal_id?(data.terminal_known?"Known terminal "+data.terminal_id:"New terminal "+data.terminal_id):"No Terminal ID in this notification";
   $("lookupStatus").textContent=(automatic?"AUTO MATCH FOUND: ":"MATCH FOUND: ")+data.merchant+" · "+data.flow_type+" · "+option.textContent+". Confirmations: "+data.confirmation_count+". "+terminalText+". Suggested only; user confirmation is still required. No transaction was created.";
   const reviewReasons=getReviewReasons();
@@ -191,6 +198,8 @@ $("raw").addEventListener("input",()=>{
  previewExtraction();
  clearTimeout(lookupTimer);lookupSequence++;
  $("category").value="";
+ lastSuggestion=null;confirmedNotification=null;
+ $("confirmSuggestion").classList.add("hidden");$("confirmSuggestion").disabled=true;
  $("lookupStatus").textContent="Notification changed. Checking learned merchant automatically…";
  setReview("CHECKING MEMORY",getReviewReasons().length?getReviewReasons():["Checking merchant memory."]);
  $("learnStatus").textContent="";
@@ -198,7 +207,26 @@ $("raw").addEventListener("input",()=>{
 });
 previewExtraction();
 setReview("WAITING",getReviewReasons());
+$("category").addEventListener("change",()=>{if(lastSuggestion&&$("category").value!==lastSuggestion.category_id){setReview("NEEDS REVIEW",["Selected category differs from learned suggestion. Re-run lookup or review manually."]);$("confirmSuggestion").disabled=true;}});
 $("lookup").addEventListener("click",()=>performLookup());
+$("confirmSuggestion").addEventListener("click",async()=>{
+ const suggestion=lastSuggestion;
+ const raw=$("raw").value.trim();
+ if(!suggestion||suggestion.raw!==raw){$("learnStatus").textContent="Suggestion is no longer current. Run lookup again.";return;}
+ if($("category").value!==suggestion.category_id){$("learnStatus").textContent="The selected category differs from the learned suggestion. Confirmation is blocked.";return;}
+ const direction=suggestion.flow_type==="INCOME"?"IN":"OUT";
+ const btn=$("confirmSuggestion");btn.disabled=true;$("learnStatus").textContent="Recording your category confirmation in DEV…";
+ try{
+  const {data:{user},error:userError}=await supabase.auth.getUser();if(userError||!user)throw userError||new Error("Please sign in again.");
+  const {data,error}=await supabase.rpc("gemin_learn_merchant_category",{p_owner_id:user.id,p_raw_notification:raw,p_category_id:suggestion.category_id,p_direction:direction});
+  if(error)throw error;
+  if(data?.learned!==true)throw new Error(data?.reason||"Confirmation was not recorded.");
+  confirmedNotification=raw;
+  $("learnStatus").textContent="Confirmation recorded for "+suggestion.merchant+". Merchant category remains "+suggestion.category_id+". Confirmation count updated. No transaction was created.";
+  setReview("SUGGESTION READY",["You confirmed the learned category. No Ledger transaction was created."]);
+  await loadMemory();
+ }catch(e){btn.disabled=false;$("learnStatus").textContent="Confirmation failed: "+e.message;}
+});
 $("learn").addEventListener("click",async()=>{
  const categoryId=$("category").value,raw=$("raw").value.trim();
  if(!categoryId){$("learnStatus").textContent="Choose a category first.";return;}
