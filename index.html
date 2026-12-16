@@ -22,6 +22,7 @@ button.primary{background:#176fe5;color:#fff}button:disabled{opacity:.5}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .mem{padding:11px 0;border-top:1px solid #edf1f7;font-size:13px}.mem b{display:block}.muted{font-size:11px;color:#7b8da5}
 .hidden{display:none!important}
+.correctionBox{margin-top:12px;padding:12px;border:1px solid #f0d8a7;background:#fffaf0;border-radius:12px}.correctionBox b{font-size:13px}.correctionBox .muted{display:block;line-height:1.5;margin-top:5px}
 .warning{font-size:12px;color:#855b12;background:#fff6df;padding:10px;border-radius:10px;line-height:1.5}.reviewBox{margin:12px 0;padding:12px;border-radius:12px;background:#f8fbff;border:1px solid #dfeaf7}.reviewTitle{font-size:12px;font-weight:850;letter-spacing:.4px}.reviewReady{color:#126b43}.reviewHold{color:#a45b16}.reviewReasons{font-size:12px;line-height:1.55;color:#687c97;margin-top:6px}
 </style>
 </head>
@@ -57,6 +58,14 @@ Amount: 45000 LAK</textarea>
   <div class="actions"><button id="lookup">Find learned category</button><button class="primary" id="learn">Learn this merchant</button></div>
   <div class="actions"><button id="confirmSuggestion" class="primary hidden" disabled>Confirm suggested category</button></div>
   <div class="muted">Confirming records your feedback in DEV Merchant Memory only. It does not create a transaction.</div>
+  <div class="correctionBox hidden" id="correctionBox">
+   <b>Correct this suggestion</b>
+   <span class="muted">Choose another active category with the same flow. This records feedback only; it does not change the merchant's saved category or create a transaction.</span>
+   <label for="correctedCategory">Correct category</label>
+   <select id="correctedCategory"><option value="">Choose corrected category</option></select>
+   <div class="actions"><button class="primary" id="recordCorrection">Record correction feedback</button></div>
+   <div class="status" id="correctionStatus"></div>
+  </div>
   <div class="status" id="lookupStatus">Lookup checks DEV Merchant Memory only. A suggestion never creates a Ledger transaction.</div>
   <div class="reviewBox"><div class="row"><span class="reviewTitle">REVIEW DECISION</span><b class="reviewHold" id="reviewState">WAITING</b></div><div class="reviewReasons" id="reviewReasons">Paste a notification to check required fields and learned merchant memory.</div></div>
   <div class="status" id="learnStatus"></div>
@@ -119,6 +128,7 @@ function setReview(state,reasons){
  $("confirmSuggestion").classList.toggle("hidden",state!=="SUGGESTION READY");
  $("confirmSuggestion").disabled=state!=="SUGGESTION READY"||!lastSuggestion||confirmedNotification===lastSuggestion.raw;
  $("confirmSuggestion").textContent=confirmedNotification===lastSuggestion?.raw?"Feedback recorded":"Confirm suggested category";
+ $("correctionBox").classList.toggle("hidden",state!=="SUGGESTION READY"||!lastSuggestion);
 }
 function getReviewReasons(){
  const raw=$("raw").value;
@@ -185,8 +195,10 @@ async function performLookup({automatic=false}={}){
   }
   if(!option){$("category").value="";$("lookupStatus").textContent="Merchant found, but its learned category is not available in the active DEV category list. Keep in Review.";setReview("NEEDS REVIEW",[...getReviewReasons(),"Learned category is unavailable"]);return;}
   $("category").value=data.category_id;
-  lastSuggestion={raw,category_id:data.category_id,flow_type:data.flow_type,merchant:data.merchant};
+  lastSuggestion={raw,category_id:data.category_id,flow_type:data.flow_type,merchant:data.merchant,merchant_key:data.merchant_key};
   confirmedNotification=null;
+  $("correctedCategory").innerHTML='<option value="">Choose corrected category</option>'+[...$("category").options].filter(o=>o.value&&o.value!==data.category_id&&o.dataset.flow===data.flow_type).map(o=>'<option value="'+esc(o.value)+'">'+esc(o.textContent)+'</option>').join("");
+  $("correctionStatus").textContent="";
   const terminalText=data.terminal_id?(data.terminal_known?"Known terminal "+data.terminal_id:"New terminal "+data.terminal_id):"No Terminal ID in this notification";
   $("lookupStatus").textContent=(automatic?"AUTO MATCH FOUND: ":"MATCH FOUND: ")+data.merchant+" · "+data.flow_type+" · "+option.textContent+". Confirmations: "+data.confirmation_count+". "+terminalText+". Suggested only; user confirmation is still required. No transaction was created.";
   const reviewReasons=getReviewReasons();
@@ -199,7 +211,10 @@ $("raw").addEventListener("input",()=>{
  clearTimeout(lookupTimer);lookupSequence++;
  $("category").value="";
  lastSuggestion=null;confirmedNotification=null;
- $("confirmSuggestion").classList.add("hidden");$("confirmSuggestion").disabled=true;
+ $("confirmSuggestion").classList.add("hidden");
+ $("correctionBox").classList.add("hidden");
+ $("correctedCategory").innerHTML='<option value="">Choose corrected category</option>';
+ $("correctionStatus").textContent="";$("confirmSuggestion").disabled=true;
  $("lookupStatus").textContent="Notification changed. Checking learned merchant automatically…";
  setReview("CHECKING MEMORY",getReviewReasons().length?getReviewReasons():["Checking merchant memory."]);
  $("learnStatus").textContent="";
@@ -209,6 +224,29 @@ previewExtraction();
 setReview("WAITING",getReviewReasons());
 $("category").addEventListener("change",()=>{if(lastSuggestion&&$("category").value!==lastSuggestion.category_id){setReview("NEEDS REVIEW",["Selected category differs from learned suggestion. Re-run lookup or review manually."]);$("confirmSuggestion").disabled=true;}});
 $("lookup").addEventListener("click",()=>performLookup());
+$("recordCorrection").addEventListener("click",async()=>{
+ const suggestion=lastSuggestion;
+ const raw=$("raw").value.trim();
+ const correctedCategoryId=$("correctedCategory").value;
+ if(!suggestion||suggestion.raw!==raw){$("correctionStatus").textContent="Suggestion is no longer current. Run lookup again.";return;}
+ if(!correctedCategoryId){$("correctionStatus").textContent="Choose a corrected category first.";return;}
+ if(correctedCategoryId===suggestion.category_id){$("correctionStatus").textContent="Choose a category different from the suggestion.";return;}
+ const btn=$("recordCorrection");btn.disabled=true;$("correctionStatus").textContent="Recording correction feedback in DEV…";
+ try{
+  const {data:{user},error:userError}=await supabase.auth.getUser();if(userError||!user)throw userError||new Error("Please sign in again.");
+  const {data,error}=await supabase.rpc("gemin_record_category_correction",{
+   p_owner_id:user.id,
+   p_merchant_key:suggestion.merchant_key,
+   p_suggested_category_id:suggestion.category_id,
+   p_corrected_category_id:correctedCategoryId
+  });
+  if(error)throw error;
+  if(data?.recorded!==true)throw new Error("Correction feedback was not recorded.");
+  const correctedLabel=$("correctedCategory").selectedOptions[0]?.textContent||correctedCategoryId;
+  $("correctionStatus").textContent="Correction feedback recorded: "+suggestion.merchant+" · "+correctedLabel+". Canonical Merchant Memory was not changed; no Ledger transaction was created.";
+  btn.textContent="Correction recorded";btn.disabled=true;
+ }catch(e){btn.disabled=false;$("correctionStatus").textContent="Correction failed: "+e.message;}
+});
 $("confirmSuggestion").addEventListener("click",async()=>{
  const suggestion=lastSuggestion;
  const raw=$("raw").value.trim();
