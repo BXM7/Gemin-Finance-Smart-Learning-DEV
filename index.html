@@ -190,7 +190,8 @@ async function evaluateLearningRule(merchantKey){
    correction_pattern_ready:"PATTERN READY",
    conflicting_feedback:"CONFLICTING FEEDBACK",
    rules_disabled:"RULES DISABLED",
-   merchant_memory_not_found:"NO MERCHANT MEMORY"
+   merchant_memory_not_found:"NO MERCHANT MEMORY",
+   relearning_required:"RELEARNING REQUIRED"
   };
   const status=data?.status||"UNKNOWN";
   result.textContent=labels[status]||status.toUpperCase().replaceAll("_"," ");
@@ -203,6 +204,8 @@ async function evaluateLearningRule(merchantKey){
    details.textContent="Repeated correction pattern: "+data.candidate_category_name+" · "+data.matching_correction_count+"/"+data.feedback_count+" ("+Math.round(data.matching_correction_share*100)+"%). This is a review suggestion only. Canonical category remains "+data.canonical_category_id+".";
   }else if(status==="conflicting_feedback"){
    details.textContent="Feedback is split between corrected categories. No alternative suggestion is produced; canonical category remains "+data.canonical_category_id+".";
+  }else if(status==="relearning_required"){
+   details.textContent="A previous approval was reversed. Old correction feedback is kept for history but is no longer counted. Record fresh corrections for this merchant before the system can suggest a category again. Current category: "+data.canonical_category_id+".";
   }else if(status==="no_feedback"){
    details.textContent="No correction feedback for this merchant yet. Canonical category remains "+data.canonical_category_id+".";
   }else{
