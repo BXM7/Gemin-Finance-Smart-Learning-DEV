@@ -77,6 +77,11 @@ Amount: 45000 LAK</textarea>
   <div class="mem"><div class="row"><b>Correction agreement</b><b>70% minimum</b></div><div class="muted">The corrected category must represent at least 70% of feedback for that merchant and flow.</div></div>
   <div class="mem"><div class="row"><b>Automatic category replacement</b><b style="color:#a45b16">OFF</b></div><div class="muted">Learning Rules can identify a repeated correction pattern, but never change canonical Merchant Memory or auto-apply a category.</div></div>
   <div class="reviewBox"><div class="row"><span class="reviewTitle">CURRENT MERCHANT RULE EVALUATION</span><b class="reviewHold" id="ruleResult">NOT EVALUATED</b></div><div class="reviewReasons" id="ruleDetails">Paste a known merchant notification to evaluate its correction history.</div></div>
+  <div id="ruleDecisionActions" style="display:none;gap:10px;margin-top:14px">
+   <button id="approveLearningRule" type="button">Approve & update merchant memory</button>
+   <button id="rejectLearningRule" type="button" class="secondary">Reject suggestion</button>
+  </div>
+  <div class="status" id="ruleDecisionStatus" aria-live="polite"></div>
   <div class="status" id="ruleSafety">DEV policy only · Read-only evaluation · No Ledger transaction writes.</div>
  </section>
  <section class="card">
@@ -162,8 +167,12 @@ async function loadCategories(){
  if(error)throw error;
  $("category").innerHTML='<option value="">Select category</option>'+(data||[]).map(x=>'<option value="'+esc(x.category_id)+'" data-flow="'+esc(x.flow_type)+'">'+esc(x.category_name)+' · '+esc(x.flow_type)+'</option>').join("");
 }
+let currentRuleMerchantKey=null;
 async function evaluateLearningRule(merchantKey){
  const state=$("ruleState"),result=$("ruleResult"),details=$("ruleDetails");
+ currentRuleMerchantKey=merchantKey||null;
+ $("ruleDecisionActions").style.display="none";
+ $("ruleDecisionStatus").textContent="";
  if(!merchantKey){state.textContent="Waiting";result.textContent="NOT EVALUATED";details.textContent="Paste a known merchant notification to evaluate its correction history.";return;}
  state.textContent="Evaluating…";result.textContent="CHECKING";
  try{
@@ -182,6 +191,7 @@ async function evaluateLearningRule(merchantKey){
   result.textContent=labels[status]||status.toUpperCase().replaceAll("_"," ");
   result.className=status==="correction_pattern_ready"?"reviewReady":"reviewHold";
   state.textContent="Evaluated";
+  $("ruleDecisionActions").style.display=status==="correction_pattern_ready"?"grid":"none";
   if(status==="insufficient_feedback"){
    details.textContent="Current corrections: "+data.top_correction_count+"/"+data.feedback_count+" ("+Math.round((data.top_correction_share||0)*100)+"%). Need at least "+data.required_count+" matching corrections and "+Math.round(data.required_share*100)+"% agreement. Canonical category remains "+data.canonical_category_id+".";
   }else if(status==="correction_pattern_ready"){
@@ -195,6 +205,42 @@ async function evaluateLearningRule(merchantKey){
   }
  }catch(e){state.textContent="Error";result.textContent="ERROR";result.className="reviewHold";details.textContent=e.message;}
 }
+
+async function submitLearningRuleDecision(decision){
+ const merchantKey=currentRuleMerchantKey;
+ if(!merchantKey)return;
+ const label=decision==="APPROVE"?"change the saved merchant category to the learned suggestion":"reject this learned suggestion";
+ if(!window.confirm("Are you sure you want to "+label+"?"))return;
+ const approve=$("approveLearningRule"),reject=$("rejectLearningRule");
+ approve.disabled=true;reject.disabled=true;
+ $("ruleDecisionStatus").textContent="Saving your decision…";
+ try{
+  const {data:{user},error:userError}=await supabase.auth.getUser();
+  if(userError||!user)throw userError||new Error("Please sign in again.");
+  const {data,error}=await supabase.rpc("gemin_decide_category_learning_rule",{
+   p_owner_id:user.id,p_merchant_key:merchantKey,p_decision:decision
+  });
+  if(error)throw error;
+  if(!data?.success)throw new Error("Decision was not saved.");
+  $("ruleDecisionActions").style.display="none";
+  if(decision==="APPROVE"){
+   $("ruleResult").textContent="APPROVED";
+   $("ruleResult").className="reviewReady";
+   $("ruleDetails").textContent="You approved "+data.candidate_category_name+". Merchant Memory is now updated from "+data.previous_category_id+" to "+data.candidate_category_id+". No Ledger transaction was created.";
+  }else{
+   $("ruleResult").textContent="REJECTED";
+   $("ruleResult").className="reviewHold";
+   $("ruleDetails").textContent="You rejected "+data.candidate_category_name+". Merchant Memory remains "+data.previous_category_id+". No Ledger transaction was created.";
+  }
+  $("ruleDecisionStatus").textContent="Decision recorded in DEV.";
+  await loadMemory();
+ }catch(e){
+  $("ruleDecisionStatus").textContent="Could not save decision: "+e.message;
+  approve.disabled=false;reject.disabled=false;
+ }
+}
+$("approveLearningRule").addEventListener("click",()=>submitLearningRuleDecision("APPROVE"));
+$("rejectLearningRule").addEventListener("click",()=>submitLearningRuleDecision("REJECT"));
 async function loadMemory(){
  const {data,error}=await supabase.from("gemin_merchant_memory").select("merchant_name,merchant_key,flow_type,category_id,confirmation_count,first_confirmed_at,last_confirmed_at").order("last_confirmed_at",{ascending:false});
  if(error)throw error;
