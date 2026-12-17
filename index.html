@@ -147,7 +147,7 @@ function setReview(state,reasons){
  $("confirmSuggestion").classList.toggle("hidden",state!=="SUGGESTION READY");
  $("confirmSuggestion").disabled=state!=="SUGGESTION READY"||!lastSuggestion||confirmedNotification===lastSuggestion.raw;
  $("confirmSuggestion").textContent=confirmedNotification===lastSuggestion?.raw?"Feedback recorded":"Confirm suggested category";
- $("correctionBox").classList.toggle("hidden",state!=="SUGGESTION READY"||!lastSuggestion);
+ $("correctionBox").classList.toggle("hidden",!lastSuggestion);
 }
 function getReviewReasons(){
  const raw=$("raw").value;
