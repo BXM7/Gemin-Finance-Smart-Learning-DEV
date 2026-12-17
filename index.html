@@ -89,6 +89,11 @@ Amount: 45000 LAK</textarea>
   <div id="memory"><div class="status">Loading…</div></div>
  </section>
 
+ <section class="card" id="ruleHistoryCard">
+  <div class="row"><b>5 · Learning Rule History</b><button id="refreshRuleHistory" type="button" class="secondary">Refresh</button></div>
+  <div class="muted">A read-only record of decisions made by the account owner.</div>
+  <div id="ruleHistory"><div class="status">Loading decision history…</div></div>
+ </section>
 </main>
 <script type="module">
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2";
@@ -234,6 +239,7 @@ async function submitLearningRuleDecision(decision){
   }
   $("ruleDecisionStatus").textContent="Decision recorded in DEV.";
   await loadMemory();
+  await loadRuleHistory();
  }catch(e){
   $("ruleDecisionStatus").textContent="Could not save decision: "+e.message;
   approve.disabled=false;reject.disabled=false;
@@ -241,6 +247,27 @@ async function submitLearningRuleDecision(decision){
 }
 $("approveLearningRule").addEventListener("click",()=>submitLearningRuleDecision("APPROVE"));
 $("rejectLearningRule").addEventListener("click",()=>submitLearningRuleDecision("REJECT"));
+async function loadRuleHistory(){
+ const target=$("ruleHistory");target.innerHTML='<div class="status">Loading decision history…</div>';
+ try{
+  const {data,error}=await supabase.from("gemin_category_rule_decisions")
+   .select("merchant_key,flow_type,canonical_category_id,candidate_category_id,decision,decided_at")
+   .order("decided_at",{ascending:false}).limit(30);
+  if(error)throw error;
+  const rows=data||[];
+  if(!rows.length){target.innerHTML='<div class="status">No Learning Rule decisions recorded yet.</div>';return;}
+  const ids=[...new Set(rows.flatMap(x=>[x.canonical_category_id,x.candidate_category_id]))];
+  const {data:cats,error:catError}=await supabase.from("categories").select("category_id,category_name").in("category_id",ids);
+  if(catError)throw catError;
+  const names=Object.fromEntries((cats||[]).map(x=>[x.category_id,x.category_name]));
+  target.innerHTML=rows.map(x=>{
+   const approved=x.decision==="APPROVE";
+   const date=new Date(x.decided_at).toLocaleString();
+   return '<div class="mem"><div class="row"><b>'+esc(x.merchant_key)+'</b><b style="color:'+(approved?'#26734d':'#a45b16')+'">'+(approved?'APPROVED':'REJECTED')+'</b></div><div class="muted">'+esc(x.flow_type)+' · '+esc(names[x.canonical_category_id]||x.canonical_category_id)+' → '+esc(names[x.candidate_category_id]||x.candidate_category_id)+'</div><div class="muted">'+esc(date)+'</div></div>';
+  }).join("");
+ }catch(e){target.innerHTML='<div class="status">Could not load history: '+esc(e.message)+'</div>';}
+}
+$("refreshRuleHistory").addEventListener("click",loadRuleHistory);
 async function loadMemory(){
  const {data,error}=await supabase.from("gemin_merchant_memory").select("merchant_name,merchant_key,flow_type,category_id,confirmation_count,first_confirmed_at,last_confirmed_at").order("last_confirmed_at",{ascending:false});
  if(error)throw error;
@@ -391,7 +418,7 @@ $("reload").addEventListener("click",async()=>{try{await loadMemory();$("learnSt
 const {data:{session:initial},error:sessionError}=await supabase.auth.getSession();
 show(initial);
 if(sessionError)$("authStatus").textContent="Session check failed: "+sessionError.message;
-if(initial?.user?.email?.toLowerCase()===OWNER_EMAIL){try{await loadCategories();await loadMemory();await performLookup({automatic:true});}catch(e){$("learnStatus").textContent=e.message;}}
+if(initial?.user?.email?.toLowerCase()===OWNER_EMAIL){try{await loadCategories();await loadMemory();await loadRuleHistory();await performLookup({automatic:true});}catch(e){$("learnStatus").textContent=e.message;}}
 supabase.auth.onAuthStateChange(async(_event,s)=>{show(s);if(s?.user?.email?.toLowerCase()===OWNER_EMAIL){try{await loadCategories();await loadMemory();await performLookup({automatic:true});}catch(e){$("learnStatus").textContent=e.message;}}});
 </script>
 </body></html>
