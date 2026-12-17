@@ -71,10 +71,6 @@ Amount: 45000 LAK</textarea>
   <div class="status" id="learnStatus"></div>
   <div class="actions"><button id="reload">Refresh memory</button></div>
  </section>
- <section class="card">
-  <div class="row"><b>3 · Learned merchant memory</b><span class="muted" id="memoryCount">—</span></div>
-  <div id="memory"><div class="status">Loading…</div></div>
- </section>
  <section class="card" id="learningRulesCard">
   <div class="row"><b>4 · Learning Rules</b><span class="muted" id="ruleState">Waiting</span></div>
   <div class="mem"><div class="row"><b>Repeated correction threshold</b><b>2 times</b></div><div class="muted">The same merchant must receive the same category correction at least twice.</div></div>
@@ -83,6 +79,11 @@ Amount: 45000 LAK</textarea>
   <div class="reviewBox"><div class="row"><span class="reviewTitle">CURRENT MERCHANT RULE EVALUATION</span><b class="reviewHold" id="ruleResult">NOT EVALUATED</b></div><div class="reviewReasons" id="ruleDetails">Paste a known merchant notification to evaluate its correction history.</div></div>
   <div class="status" id="ruleSafety">DEV policy only · Read-only evaluation · No Ledger transaction writes.</div>
  </section>
+ <section class="card">
+  <div class="row"><b>3 · Learned merchant memory</b><span class="muted" id="memoryCount">—</span></div>
+  <div id="memory"><div class="status">Loading…</div></div>
+ </section>
+
 </main>
 <script type="module">
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2";
