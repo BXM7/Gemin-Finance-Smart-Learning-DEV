@@ -10,7 +10,7 @@ create table if not exists public.gemin_merchant_aliases (
   flow_type text not null check (flow_type in ('INCOME','EXPENSE')),
   created_at timestamptz not null default now(),
   created_by uuid not null references auth.users(id),
-  constraint gemin_merchant_aliases_owner_alias_flow_uq unique (owner_id, alias_key, flow_type),
+  constraint gemin_merchant_aliases_owner_alias_uq unique (owner_id, alias_key),
   constraint gemin_merchant_aliases_not_self check (alias_key <> canonical_merchant_key)
 );
 
@@ -91,17 +91,16 @@ begin
   if exists (
     select 1 from public.gemin_merchant_memory
      where owner_id=p_owner_id and merchant_key=v_alias_key
-       and flow_type=upper(p_flow_type)
   ) then
     return jsonb_build_object('success',false,'reason','alias_is_an_existing_merchant');
   end if;
 
   select * into v_existing
     from public.gemin_merchant_aliases
-   where owner_id=p_owner_id and alias_key=v_alias_key and flow_type=upper(p_flow_type);
+   where owner_id=p_owner_id and alias_key=v_alias_key;
 
   if found then
-    if v_existing.canonical_merchant_key <> v_canonical.merchant_key then
+    if v_existing.canonical_merchant_key <> v_canonical.merchant_key or v_existing.flow_type <> upper(p_flow_type) then
       return jsonb_build_object('success',false,'reason','alias_already_linked_elsewhere',
         'existing_canonical_merchant_key',v_existing.canonical_merchant_key);
     end if;
