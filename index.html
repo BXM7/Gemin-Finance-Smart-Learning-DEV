@@ -304,9 +304,15 @@ $("refreshRuleHistory").addEventListener("click",loadRuleHistory);
 async function loadMemory(){
  const {data,error}=await supabase.from("gemin_merchant_memory").select("merchant_name,merchant_key,flow_type,category_id,confirmation_count,first_confirmed_at,last_confirmed_at").order("last_confirmed_at",{ascending:false});
  if(error)throw error;
+ const {data:aliases,error:aliasError}=await supabase.from("gemin_merchant_aliases").select("alias_name,alias_key,canonical_merchant_key,flow_type").order("alias_name");
+ if(aliasError)throw aliasError;
  const rows=data||[];$("memoryCount").textContent=rows.length+" records";
  if(!rows.length){$("memory").innerHTML='<div class="status">No learned merchants yet.</div>';return;}
- $("memory").innerHTML=rows.map(x=>'<div class="mem"><div class="row"><b>'+esc(x.merchant_name)+'</b><b>× '+esc(x.confirmation_count)+'</b></div><div class="muted">'+esc(x.flow_type)+' · '+esc(x.category_id)+' · '+esc(x.merchant_key)+'</div></div>').join("");
+ $("memory").innerHTML=rows.map(x=>{
+  const linked=(aliases||[]).filter(a=>a.canonical_merchant_key===x.merchant_key&&a.flow_type===x.flow_type);
+  const aliasHtml=linked.length?'<div class="muted">Verified aliases: '+linked.map(a=>esc(a.alias_name)+' <span>('+esc(a.alias_key)+')</span>').join(' · ')+'</div>':'';
+  return '<div class="mem"><div class="row"><b>'+esc(x.merchant_name)+'</b><b>× '+esc(x.confirmation_count)+'</b></div><div class="muted">'+esc(x.flow_type)+' · '+esc(x.category_id)+' · '+esc(x.merchant_key)+'</div>'+aliasHtml+'</div>';
+ }).join("");
 }
 async function loadAliasCandidates(){
  const direction=$("pvDirection").textContent.split(" · ")[0];
