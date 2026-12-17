@@ -66,6 +66,14 @@ Amount: 45000 LAK</textarea>
    <div class="actions"><button class="primary" id="recordCorrection">Record correction feedback</button></div>
    <div class="status" id="correctionStatus"></div>
   </div>
+  <div class="correctionBox hidden" id="aliasBox">
+   <b>Link this name to an existing merchant</b>
+   <span class="muted">Only link names after verifying they belong to the same business. The alias reuses the canonical merchant's category and flow; it does not create another Merchant Memory.</span>
+   <label for="aliasCanonical">Canonical merchant</label>
+   <select id="aliasCanonical"><option value="">Choose existing merchant</option></select>
+   <div class="actions"><button class="primary" id="linkAlias">Confirm merchant alias</button></div>
+   <div class="status" id="aliasStatus"></div>
+  </div>
   <div class="status" id="lookupStatus">Lookup checks DEV Merchant Memory only. A suggestion never creates a Ledger transaction.</div>
   <div class="reviewBox"><div class="row"><span class="reviewTitle">REVIEW DECISION</span><b class="reviewHold" id="reviewState">WAITING</b></div><div class="reviewReasons" id="reviewReasons">Paste a notification to check required fields and learned merchant memory.</div></div>
   <div class="status" id="learnStatus"></div>
@@ -300,6 +308,34 @@ async function loadMemory(){
  if(!rows.length){$("memory").innerHTML='<div class="status">No learned merchants yet.</div>';return;}
  $("memory").innerHTML=rows.map(x=>'<div class="mem"><div class="row"><b>'+esc(x.merchant_name)+'</b><b>× '+esc(x.confirmation_count)+'</b></div><div class="muted">'+esc(x.flow_type)+' · '+esc(x.category_id)+' · '+esc(x.merchant_key)+'</div></div>').join("");
 }
+async function loadAliasCandidates(){
+ const direction=$("pvDirection").textContent.split(" · ")[0];
+ const flow=direction==="IN"?"INCOME":direction==="OUT"?"EXPENSE":null;
+ const {data,error}=await supabase.from("gemin_merchant_memory").select("merchant_name,merchant_key,flow_type").order("merchant_name");
+ if(error)throw error;
+ const rows=(data||[]).filter(x=>!flow||x.flow_type===flow);
+ $("aliasCanonical").innerHTML='<option value="">Choose existing merchant</option>'+rows.map(x=>'<option value="'+esc(x.merchant_key)+'">'+esc(x.merchant_name)+' · '+esc(x.flow_type)+'</option>').join("");
+}
+$("linkAlias").addEventListener("click",async()=>{
+ const canonicalKey=$("aliasCanonical").value,raw=$("raw").value.trim();
+ const direction=$("pvDirection").textContent.split(" · ")[0];
+ const flow=direction==="IN"?"INCOME":direction==="OUT"?"EXPENSE":null;
+ if(!canonicalKey){$("aliasStatus").textContent="Choose an existing merchant first.";return;}
+ if(!flow){$("aliasStatus").textContent="Direction must be clear before linking an alias.";return;}
+ const btn=$("linkAlias");btn.disabled=true;$("aliasStatus").textContent="Saving verified alias in DEV…";
+ try{
+  const {data:{user},error:userError}=await supabase.auth.getUser();
+  if(userError||!user)throw userError||new Error("Please sign in again.");
+  const {data,error}=await supabase.rpc("gemin_link_merchant_alias",{p_owner_id:user.id,p_raw_alias:raw,p_canonical_merchant_key:canonicalKey,p_flow_type:flow});
+  if(error)throw error;
+  if(!data?.success)throw new Error(data?.reason||"Alias was not linked.");
+  $("aliasStatus").textContent=(data.already_linked?"Alias was already linked. ":"Alias linked successfully. ")+data.alias_name+" → "+data.canonical_merchant_name+". One Merchant Memory is shared; no transaction was created.";
+  $("aliasBox").classList.add("hidden");
+  await loadMemory();
+  await performLookup({automatic:true});
+ }catch(e){$("aliasStatus").textContent="Could not link alias: "+e.message;}
+ finally{btn.disabled=false;}
+});
 $("sendLink").addEventListener("click",async()=>{
  const email=$("email").value.trim().toLowerCase();
  if(email!==OWNER_EMAIL){$("authStatus").textContent="Use the authorized owner email.";return;}
@@ -323,7 +359,15 @@ async function performLookup({automatic=false}={}){
   const {data,error}=await supabase.rpc("gemin_lookup_merchant_category",{p_owner_id:user.id,p_raw_notification:raw});
   if(seq!==lookupSequence)return;
   if(error)throw error;
-  if(!data?.found){$("category").value="";$("lookupStatus").textContent="NO MATCH: "+(data?.merchant||"Merchant")+". Keep this notification in Review; do not guess a category.";setReview("NEEDS REVIEW",[...getReviewReasons(),"Merchant has not been learned"]);return;}
+  if(!data?.found){
+   $("category").value="";
+   $("aliasBox").classList.remove("hidden");
+   $("aliasStatus").textContent="Choose the existing merchant only if you have verified it is the same business.";
+   await loadAliasCandidates();
+   $("lookupStatus").textContent="NO MATCH: "+(data?.merchant||"Merchant")+". Keep this notification in Review; link it only if it is a verified alias.";
+   setReview("NEEDS REVIEW",[...getReviewReasons(),"Merchant has not been learned"]);
+   return;
+  }
   const option=[...$("category").options].find(o=>o.value===data.category_id);
   const detectedDirection=$("pvDirection").textContent.split(" · ")[0];
   const detectedFlow=detectedDirection==="IN"?"INCOME":detectedDirection==="OUT"?"EXPENSE":null;
@@ -334,6 +378,7 @@ async function performLookup({automatic=false}={}){
    return;
   }
   if(!option){$("category").value="";$("lookupStatus").textContent="Merchant found, but its learned category is not available in the active DEV category list. Keep in Review.";setReview("NEEDS REVIEW",[...getReviewReasons(),"Learned category is unavailable"]);return;}
+  $("aliasBox").classList.add("hidden");
   $("category").value=data.category_id;
   lastSuggestion={raw,category_id:data.category_id,flow_type:data.flow_type,merchant:data.merchant,merchant_key:data.merchant_key};
   confirmedNotification=null;
@@ -351,6 +396,7 @@ $("raw").addEventListener("input",()=>{
  previewExtraction();
  clearTimeout(lookupTimer);lookupSequence++;
  $("category").value="";
+ $("aliasBox").classList.add("hidden");$("aliasStatus").textContent="";
  lastSuggestion=null;confirmedNotification=null;
  $("confirmSuggestion").classList.add("hidden");
  $("correctionBox").classList.add("hidden");
