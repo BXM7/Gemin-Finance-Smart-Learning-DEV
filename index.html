@@ -75,6 +75,14 @@ Amount: 45000 LAK</textarea>
   <div class="row"><b>3 · Learned merchant memory</b><span class="muted" id="memoryCount">—</span></div>
   <div id="memory"><div class="status">Loading…</div></div>
  </section>
+ <section class="card" id="learningRulesCard">
+  <div class="row"><b>4 · Learning Rules</b><span class="muted" id="ruleState">Waiting</span></div>
+  <div class="mem"><div class="row"><b>Repeated correction threshold</b><b>2 times</b></div><div class="muted">The same merchant must receive the same category correction at least twice.</div></div>
+  <div class="mem"><div class="row"><b>Correction agreement</b><b>70% minimum</b></div><div class="muted">The corrected category must represent at least 70% of feedback for that merchant and flow.</div></div>
+  <div class="mem"><div class="row"><b>Automatic category replacement</b><b style="color:#a45b16">OFF</b></div><div class="muted">Learning Rules can identify a repeated correction pattern, but never change canonical Merchant Memory or auto-apply a category.</div></div>
+  <div class="reviewBox"><div class="row"><span class="reviewTitle">CURRENT MERCHANT RULE EVALUATION</span><b class="reviewHold" id="ruleResult">NOT EVALUATED</b></div><div class="reviewReasons" id="ruleDetails">Paste a known merchant notification to evaluate its correction history.</div></div>
+  <div class="status" id="ruleSafety">DEV policy only · Read-only evaluation · No Ledger transaction writes.</div>
+ </section>
 </main>
 <script type="module">
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2";
@@ -153,6 +161,39 @@ async function loadCategories(){
  if(error)throw error;
  $("category").innerHTML='<option value="">Select category</option>'+(data||[]).map(x=>'<option value="'+esc(x.category_id)+'" data-flow="'+esc(x.flow_type)+'">'+esc(x.category_name)+' · '+esc(x.flow_type)+'</option>').join("");
 }
+async function evaluateLearningRule(merchantKey){
+ const state=$("ruleState"),result=$("ruleResult"),details=$("ruleDetails");
+ if(!merchantKey){state.textContent="Waiting";result.textContent="NOT EVALUATED";details.textContent="Paste a known merchant notification to evaluate its correction history.";return;}
+ state.textContent="Evaluating…";result.textContent="CHECKING";
+ try{
+  const {data:{user},error:userError}=await supabase.auth.getUser();if(userError||!user)throw userError||new Error("Please sign in again.");
+  const {data,error}=await supabase.rpc("gemin_evaluate_category_learning_rule",{p_owner_id:user.id,p_merchant_key:merchantKey});
+  if(error)throw error;
+  const labels={
+   no_feedback:"NO FEEDBACK",
+   insufficient_feedback:"INSUFFICIENT FEEDBACK",
+   correction_pattern_ready:"PATTERN READY",
+   conflicting_feedback:"CONFLICTING FEEDBACK",
+   rules_disabled:"RULES DISABLED",
+   merchant_memory_not_found:"NO MERCHANT MEMORY"
+  };
+  const status=data?.status||"UNKNOWN";
+  result.textContent=labels[status]||status.toUpperCase().replaceAll("_"," ");
+  result.className=status==="correction_pattern_ready"?"reviewReady":"reviewHold";
+  state.textContent="Evaluated";
+  if(status==="insufficient_feedback"){
+   details.textContent="Current corrections: "+data.top_correction_count+"/"+data.feedback_count+" ("+Math.round((data.top_correction_share||0)*100)+"%). Need at least "+data.required_count+" matching corrections and "+Math.round(data.required_share*100)+"% agreement. Canonical category remains "+data.canonical_category_id+".";
+  }else if(status==="correction_pattern_ready"){
+   details.textContent="Repeated correction pattern: "+data.candidate_category_name+" · "+data.matching_correction_count+"/"+data.feedback_count+" ("+Math.round(data.matching_correction_share*100)+"%). This is a review suggestion only. Canonical category remains "+data.canonical_category_id+".";
+  }else if(status==="conflicting_feedback"){
+   details.textContent="Feedback is split between corrected categories. No alternative suggestion is produced; canonical category remains "+data.canonical_category_id+".";
+  }else if(status==="no_feedback"){
+   details.textContent="No correction feedback for this merchant yet. Canonical category remains "+data.canonical_category_id+".";
+  }else{
+   details.textContent="Rule evaluation: "+status+". No category was changed.";
+  }
+ }catch(e){state.textContent="Error";result.textContent="ERROR";result.className="reviewHold";details.textContent=e.message;}
+}
 async function loadMemory(){
  const {data,error}=await supabase.from("gemin_merchant_memory").select("merchant_name,merchant_key,flow_type,category_id,confirmation_count,first_confirmed_at,last_confirmed_at").order("last_confirmed_at",{ascending:false});
  if(error)throw error;
@@ -203,6 +244,7 @@ async function performLookup({automatic=false}={}){
   $("lookupStatus").textContent=(automatic?"AUTO MATCH FOUND: ":"MATCH FOUND: ")+data.merchant+" · "+data.flow_type+" · "+option.textContent+". Confirmations: "+data.confirmation_count+". "+terminalText+". Suggested only; user confirmation is still required. No transaction was created.";
   const reviewReasons=getReviewReasons();
   setReview(reviewReasons.length?"NEEDS REVIEW":"SUGGESTION READY",reviewReasons.length?reviewReasons:["Known merchant and category match. Review the amount and confirm the category before use."] );
+  await evaluateLearningRule(data.merchant_key);
  }catch(e){if(seq===lookupSequence)$("lookupStatus").textContent="Lookup failed: "+e.message;}
  finally{if(!automatic)btn.disabled=false;}
 }
@@ -245,6 +287,7 @@ $("recordCorrection").addEventListener("click",async()=>{
   const correctedLabel=$("correctedCategory").selectedOptions[0]?.textContent||correctedCategoryId;
   $("correctionStatus").textContent="Correction feedback recorded: "+suggestion.merchant+" · "+correctedLabel+". Canonical Merchant Memory was not changed; no Ledger transaction was created.";
   btn.textContent="Correction recorded";btn.disabled=true;
+  await evaluateLearningRule(suggestion.merchant_key);
  }catch(e){btn.disabled=false;$("correctionStatus").textContent="Correction failed: "+e.message;}
 });
 $("confirmSuggestion").addEventListener("click",async()=>{
