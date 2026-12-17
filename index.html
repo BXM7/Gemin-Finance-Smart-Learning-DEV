@@ -66,6 +66,16 @@ Amount: 45000 LAK</textarea>
    <div class="actions"><button class="primary" id="recordCorrection">Record correction feedback</button></div>
    <div class="status" id="correctionStatus"></div>
   </div>
+  <div class="correctionBox hidden" id="aliasBox">
+   <b>Link this name to an existing merchant</b>
+   <span class="muted">If extraction misses the merchant, enter its exact name as shown in the notification. Only link it after verifying it is the same business. This reuses the canonical category and flow; it does not create another Merchant Memory.</span>
+   <label for="aliasName">Merchant name from notification</label>
+   <input id="aliasName" type="text" maxlength="360" placeholder="Enter exact merchant name">
+   <label for="aliasCanonical">Canonical merchant</label>
+   <select id="aliasCanonical"><option value="">Choose existing merchant</option></select>
+   <div class="actions"><button class="primary" id="linkAlias">Confirm merchant alias</button></div>
+   <div class="status" id="aliasStatus"></div>
+  </div>
   <div class="status" id="lookupStatus">Lookup checks DEV Merchant Memory only. A suggestion never creates a Ledger transaction.</div>
   <div class="reviewBox"><div class="row"><span class="reviewTitle">REVIEW DECISION</span><b class="reviewHold" id="reviewState">WAITING</b></div><div class="reviewReasons" id="reviewReasons">Paste a notification to check required fields and learned merchant memory.</div></div>
   <div class="status" id="learnStatus"></div>
@@ -296,10 +306,66 @@ $("refreshRuleHistory").addEventListener("click",loadRuleHistory);
 async function loadMemory(){
  const {data,error}=await supabase.from("gemin_merchant_memory").select("merchant_name,merchant_key,flow_type,category_id,confirmation_count,first_confirmed_at,last_confirmed_at").order("last_confirmed_at",{ascending:false});
  if(error)throw error;
+ const {data:aliases,error:aliasError}=await supabase.from("gemin_merchant_aliases").select("alias_name,alias_key,canonical_merchant_key,flow_type").order("alias_name");
+ if(aliasError)throw aliasError;
  const rows=data||[];$("memoryCount").textContent=rows.length+" records";
  if(!rows.length){$("memory").innerHTML='<div class="status">No learned merchants yet.</div>';return;}
- $("memory").innerHTML=rows.map(x=>'<div class="mem"><div class="row"><b>'+esc(x.merchant_name)+'</b><b>× '+esc(x.confirmation_count)+'</b></div><div class="muted">'+esc(x.flow_type)+' · '+esc(x.category_id)+' · '+esc(x.merchant_key)+'</div></div>').join("");
+ $("memory").innerHTML=rows.map(x=>{
+  const linked=(aliases||[]).filter(a=>a.canonical_merchant_key===x.merchant_key&&a.flow_type===x.flow_type);
+  const aliasHtml=linked.length?'<div class="muted">Verified aliases: '+linked.map(a=>esc(a.alias_name)+' <span>('+esc(a.alias_key)+')</span>').join(' · ')+'</div>':'';
+  return '<div class="mem"><div class="row"><b>'+esc(x.merchant_name)+'</b><b>× '+esc(x.confirmation_count)+'</b></div><div class="muted">'+esc(x.flow_type)+' · '+esc(x.category_id)+' · '+esc(x.merchant_key)+'</div>'+aliasHtml+'</div>';
+ }).join("");
 }
+async function loadAliasCandidates(){
+ const direction=$("pvDirection").textContent.split(" · ")[0];
+ const flow=direction==="IN"?"INCOME":direction==="OUT"?"EXPENSE":null;
+ const {data,error}=await supabase.from("gemin_merchant_memory").select("merchant_name,merchant_key,flow_type").order("merchant_name");
+ if(error)throw error;
+ const rows=(data||[]).filter(x=>!flow||x.flow_type===flow);
+ $("aliasCanonical").innerHTML='<option value="">Choose existing merchant</option>'+rows.map(x=>'<option value="'+esc(x.merchant_key)+'">'+esc(x.merchant_name)+' · '+esc(x.flow_type)+'</option>').join("");
+}
+$("linkAlias").addEventListener("click",async()=>{
+ const canonicalKey=$("aliasCanonical").value;
+ const aliasName=$("aliasName").value.trim();
+ const direction=$("pvDirection").textContent.split(" · ")[0];
+ const flow=direction==="IN"?"INCOME":direction==="OUT"?"EXPENSE":null;
+ if(!aliasName){$("aliasStatus").textContent="Enter the exact merchant name from the notification.";return;}
+ if(!canonicalKey){$("aliasStatus").textContent="Choose an existing merchant first.";return;}
+ if(!flow){$("aliasStatus").textContent="Direction must be clear before linking an alias.";return;}
+ const raw="Merchant: "+aliasName;
+ const btn=$("linkAlias");btn.disabled=true;$("aliasStatus").textContent="Saving verified alias in DEV…";
+ try{
+  const {data:{user},error:userError}=await supabase.auth.getUser();
+  if(userError||!user)throw userError||new Error("Please sign in again.");
+  const {data,error}=await supabase.rpc("gemin_link_merchant_alias",{p_owner_id:user.id,p_raw_alias:raw,p_canonical_merchant_key:canonicalKey,p_flow_type:flow});
+  if(error)throw error;
+  if(!data?.success)throw new Error(data?.reason||"Alias was not linked.");
+  $("aliasStatus").textContent=(data.already_linked?"Alias was already linked. ":"Alias linked successfully. ")+data.alias_name+" → "+data.canonical_merchant_name+". One Merchant Memory is shared; no transaction was created.";
+  $("aliasBox").classList.add("hidden");
+  await loadMemory();
+  if($("pvMerchant").textContent==="Not detected"){
+   const {data:lookup,error:lookupError}=await supabase.rpc("gemin_lookup_merchant_category",{p_owner_id:user.id,p_raw_notification:raw});
+   if(lookupError)throw lookupError;
+   if(!lookup?.found)throw new Error("Alias saved, but canonical lookup did not resolve the verified alias.");
+   const option=[...$("category").options].find(o=>o.value===lookup.category_id);
+   if(!option)throw new Error("Alias saved, but the canonical category is unavailable in DEV.");
+   if(lookup.flow_type!==flow)throw new Error("Alias saved, but canonical flow does not match the detected notification direction.");
+   $("category").value=lookup.category_id;
+   $("aliasBox").classList.add("hidden");
+   const originalRaw=$("raw").value.trim();
+   lastSuggestion={raw:originalRaw,category_id:lookup.category_id,flow_type:lookup.flow_type,merchant:lookup.merchant,merchant_key:lookup.merchant_key};
+   confirmedNotification=null;
+   $("correctedCategory").innerHTML='<option value="">Choose corrected category</option>'+[...$("category").options].filter(o=>o.value&&o.value!==lookup.category_id&&o.dataset.flow===lookup.flow_type).map(o=>'<option value="'+esc(o.value)+'">'+esc(o.textContent)+'</option>').join("");
+   $("correctionStatus").textContent="";
+   $("lookupStatus").textContent="VERIFIED ALIAS MATCH: "+data.alias_name+" → "+lookup.merchant+". Canonical category: "+option.textContent+". Original notification preserved; confirmation count unchanged; no transaction created.";
+   setReview("NEEDS REVIEW",[...getReviewReasons(),"Merchant resolved through manually verified alias; review remaining transaction fields"]);
+   await evaluateLearningRule(lookup.merchant_key);
+  }else{
+   await performLookup({automatic:true});
+  }
+ }catch(e){$("aliasStatus").textContent="Could not link alias: "+e.message;}
+ finally{btn.disabled=false;}
+});
 $("sendLink").addEventListener("click",async()=>{
  const email=$("email").value.trim().toLowerCase();
  if(email!==OWNER_EMAIL){$("authStatus").textContent="Use the authorized owner email.";return;}
@@ -314,7 +380,16 @@ async function performLookup({automatic=false}={}){
  const seq=++lookupSequence;
  if(!raw){$("lookupStatus").textContent="Enter a notification first.";return;}
  const merchant=$("pvMerchant").textContent;
- if(merchant==="Not detected"){$("category").value="";$("lookupStatus").textContent="Merchant not detected. Keep this notification in Review; do not guess a category.";return;}
+ if(merchant==="Not detected"){
+  $("category").value="";
+  $("aliasBox").classList.remove("hidden");
+  $("aliasName").value="";
+  $("aliasStatus").textContent="Extraction did not find a merchant. You may enter its exact displayed name to create a manually verified alias.";
+  await loadAliasCandidates();
+  $("lookupStatus").textContent="LOOKUP NOT RUN: no Merchant or Merchant reference was extracted. Enter the exact merchant name from the notification only if you can identify it; otherwise keep this notification in Review.";
+  setReview("NEEDS REVIEW",[...getReviewReasons(),"Merchant extraction is required before automatic lookup"]);
+  return;
+ }
  const btn=$("lookup");
  if(!automatic)btn.disabled=true;
  $("lookupStatus").textContent=automatic?"Checking learned merchant automatically…":"Searching DEV Merchant Memory…";
@@ -323,7 +398,15 @@ async function performLookup({automatic=false}={}){
   const {data,error}=await supabase.rpc("gemin_lookup_merchant_category",{p_owner_id:user.id,p_raw_notification:raw});
   if(seq!==lookupSequence)return;
   if(error)throw error;
-  if(!data?.found){$("category").value="";$("lookupStatus").textContent="NO MATCH: "+(data?.merchant||"Merchant")+". Keep this notification in Review; do not guess a category.";setReview("NEEDS REVIEW",[...getReviewReasons(),"Merchant has not been learned"]);return;}
+  if(!data?.found){
+   $("category").value="";
+   $("aliasBox").classList.remove("hidden");
+   $("aliasStatus").textContent="Choose the existing merchant only if you have verified it is the same business.";
+   await loadAliasCandidates();
+   $("lookupStatus").textContent="NO MATCH: "+(data?.merchant||"Merchant")+". Keep this notification in Review; link it only if it is a verified alias.";
+   setReview("NEEDS REVIEW",[...getReviewReasons(),"Merchant has not been learned"]);
+   return;
+  }
   const option=[...$("category").options].find(o=>o.value===data.category_id);
   const detectedDirection=$("pvDirection").textContent.split(" · ")[0];
   const detectedFlow=detectedDirection==="IN"?"INCOME":detectedDirection==="OUT"?"EXPENSE":null;
@@ -334,6 +417,7 @@ async function performLookup({automatic=false}={}){
    return;
   }
   if(!option){$("category").value="";$("lookupStatus").textContent="Merchant found, but its learned category is not available in the active DEV category list. Keep in Review.";setReview("NEEDS REVIEW",[...getReviewReasons(),"Learned category is unavailable"]);return;}
+  $("aliasBox").classList.add("hidden");
   $("category").value=data.category_id;
   lastSuggestion={raw,category_id:data.category_id,flow_type:data.flow_type,merchant:data.merchant,merchant_key:data.merchant_key};
   confirmedNotification=null;
@@ -351,6 +435,7 @@ $("raw").addEventListener("input",()=>{
  previewExtraction();
  clearTimeout(lookupTimer);lookupSequence++;
  $("category").value="";
+ $("aliasBox").classList.add("hidden");$("aliasStatus").textContent="";
  lastSuggestion=null;confirmedNotification=null;
  $("confirmSuggestion").classList.add("hidden");
  $("correctionBox").classList.add("hidden");
