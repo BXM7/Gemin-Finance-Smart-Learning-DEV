@@ -343,7 +343,12 @@ $("linkAlias").addEventListener("click",async()=>{
   $("aliasStatus").textContent=(data.already_linked?"Alias was already linked. ":"Alias linked successfully. ")+data.alias_name+" → "+data.canonical_merchant_name+". One Merchant Memory is shared; no transaction was created.";
   $("aliasBox").classList.add("hidden");
   await loadMemory();
-  await performLookup({automatic:true});
+  if($("pvMerchant").textContent==="Not detected"){
+   $("lookupStatus").textContent="VERIFIED ALIAS SAVED: "+data.alias_name+" is linked to "+data.canonical_merchant_name+". The original notification still lacks a parser-readable Merchant field, so automatic lookup was not run. No transaction was created.";
+   setReview("NEEDS REVIEW",[...getReviewReasons(),"Merchant parser format still needs support"]);
+  }else{
+   await performLookup({automatic:true});
+  }
  }catch(e){$("aliasStatus").textContent="Could not link alias: "+e.message;}
  finally{btn.disabled=false;}
 });
