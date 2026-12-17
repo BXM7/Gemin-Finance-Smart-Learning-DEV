@@ -68,7 +68,9 @@ Amount: 45000 LAK</textarea>
   </div>
   <div class="correctionBox hidden" id="aliasBox">
    <b>Link this name to an existing merchant</b>
-   <span class="muted">Only link names after verifying they belong to the same business. The alias reuses the canonical merchant's category and flow; it does not create another Merchant Memory.</span>
+   <span class="muted">If extraction misses the merchant, enter its exact name as shown in the notification. Only link it after verifying it is the same business. This reuses the canonical category and flow; it does not create another Merchant Memory.</span>
+   <label for="aliasName">Merchant name from notification</label>
+   <input id="aliasName" type="text" maxlength="360" placeholder="Enter exact merchant name">
    <label for="aliasCanonical">Canonical merchant</label>
    <select id="aliasCanonical"><option value="">Choose existing merchant</option></select>
    <div class="actions"><button class="primary" id="linkAlias">Confirm merchant alias</button></div>
@@ -323,11 +325,14 @@ async function loadAliasCandidates(){
  $("aliasCanonical").innerHTML='<option value="">Choose existing merchant</option>'+rows.map(x=>'<option value="'+esc(x.merchant_key)+'">'+esc(x.merchant_name)+' · '+esc(x.flow_type)+'</option>').join("");
 }
 $("linkAlias").addEventListener("click",async()=>{
- const canonicalKey=$("aliasCanonical").value,raw=$("raw").value.trim();
+ const canonicalKey=$("aliasCanonical").value;
+ const aliasName=$("aliasName").value.trim();
  const direction=$("pvDirection").textContent.split(" · ")[0];
  const flow=direction==="IN"?"INCOME":direction==="OUT"?"EXPENSE":null;
+ if(!aliasName){$("aliasStatus").textContent="Enter the exact merchant name from the notification.";return;}
  if(!canonicalKey){$("aliasStatus").textContent="Choose an existing merchant first.";return;}
  if(!flow){$("aliasStatus").textContent="Direction must be clear before linking an alias.";return;}
+ const raw="Merchant: "+aliasName;
  const btn=$("linkAlias");btn.disabled=true;$("aliasStatus").textContent="Saving verified alias in DEV…";
  try{
   const {data:{user},error:userError}=await supabase.auth.getUser();
@@ -358,10 +363,12 @@ async function performLookup({automatic=false}={}){
  const merchant=$("pvMerchant").textContent;
  if(merchant==="Not detected"){
   $("category").value="";
-  $("aliasBox").classList.add("hidden");
-  $("aliasStatus").textContent="";
-  $("lookupStatus").textContent="LOOKUP NOT RUN: no Merchant or Merchant reference was extracted from this notification. Verified aliases are saved under existing Merchant Memory, but they cannot be searched until a merchant name is extracted. Keep this notification in Review; do not guess a merchant or category.";
-  setReview("NEEDS REVIEW",[...getReviewReasons(),"Merchant extraction is required before alias lookup"]);
+  $("aliasBox").classList.remove("hidden");
+  $("aliasName").value="";
+  $("aliasStatus").textContent="Extraction did not find a merchant. You may enter its exact displayed name to create a manually verified alias.";
+  await loadAliasCandidates();
+  $("lookupStatus").textContent="LOOKUP NOT RUN: no Merchant or Merchant reference was extracted. Enter the exact merchant name from the notification only if you can identify it; otherwise keep this notification in Review.";
+  setReview("NEEDS REVIEW",[...getReviewReasons(),"Merchant extraction is required before automatic lookup"]);
   return;
  }
  const btn=$("lookup");
