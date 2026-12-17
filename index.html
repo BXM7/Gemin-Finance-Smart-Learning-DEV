@@ -344,8 +344,22 @@ $("linkAlias").addEventListener("click",async()=>{
   $("aliasBox").classList.add("hidden");
   await loadMemory();
   if($("pvMerchant").textContent==="Not detected"){
-   $("lookupStatus").textContent="VERIFIED ALIAS SAVED: "+data.alias_name+" is linked to "+data.canonical_merchant_name+". The original notification still lacks a parser-readable Merchant field, so automatic lookup was not run. No transaction was created.";
-   setReview("NEEDS REVIEW",[...getReviewReasons(),"Merchant parser format still needs support"]);
+   const {data:lookup,error:lookupError}=await supabase.rpc("gemin_lookup_merchant_category",{p_owner_id:user.id,p_raw_notification:raw});
+   if(lookupError)throw lookupError;
+   if(!lookup?.found)throw new Error("Alias saved, but canonical lookup did not resolve the verified alias.");
+   const option=[...$("category").options].find(o=>o.value===lookup.category_id);
+   if(!option)throw new Error("Alias saved, but the canonical category is unavailable in DEV.");
+   if(lookup.flow_type!==flow)throw new Error("Alias saved, but canonical flow does not match the detected notification direction.");
+   $("category").value=lookup.category_id;
+   $("aliasBox").classList.add("hidden");
+   const originalRaw=$("raw").value.trim();
+   lastSuggestion={raw:originalRaw,category_id:lookup.category_id,flow_type:lookup.flow_type,merchant:lookup.merchant,merchant_key:lookup.merchant_key};
+   confirmedNotification=null;
+   $("correctedCategory").innerHTML='<option value="">Choose corrected category</option>'+[...$("category").options].filter(o=>o.value&&o.value!==lookup.category_id&&o.dataset.flow===lookup.flow_type).map(o=>'<option value="'+esc(o.value)+'">'+esc(o.textContent)+'</option>').join("");
+   $("correctionStatus").textContent="";
+   $("lookupStatus").textContent="VERIFIED ALIAS MATCH: "+data.alias_name+" → "+lookup.merchant+". Canonical category: "+option.textContent+". Original notification preserved; confirmation count unchanged; no transaction created.";
+   setReview("NEEDS REVIEW",[...getReviewReasons(),"Merchant resolved through manually verified alias; review remaining transaction fields"]);
+   await evaluateLearningRule(lookup.merchant_key);
   }else{
    await performLookup({automatic:true});
   }
