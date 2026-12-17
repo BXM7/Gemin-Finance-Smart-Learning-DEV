@@ -37,7 +37,7 @@ create or replace function public.gemin_evaluate_category_learning_rule(
 )
 returns jsonb
 language plpgsql
-security definer
+security invoker
 set search_path = public, pg_temp
 as $function$
 declare
