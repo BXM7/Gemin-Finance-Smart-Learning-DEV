@@ -277,12 +277,13 @@ async function loadRuleHistory(){
   const {data:cats,error:catError}=await supabase.from("categories").select("category_id,category_name").in("category_id",ids);
   if(catError)throw catError;
   const names=Object.fromEntries((cats||[]).map(x=>[x.category_id,x.category_name]));
+  const reversedIds=new Set(rows.filter(x=>x.decision==="REVERSED"&&x.reverses_decision_id).map(x=>x.reverses_decision_id));
   target.innerHTML=rows.map(x=>{
    const approved=x.decision==="APPROVE";
    const reversed=x.decision==="REVERSED";
    const status=approved?"APPROVED":reversed?"REVERSED":"REJECTED";
    const date=new Date(x.decided_at).toLocaleString();
-   const action=approved?'<button type="button" class="secondary reverseRuleBtn" data-merchant="'+esc(x.merchant_key)+'">Undo approval</button>':"";
+   const action=approved&&!reversedIds.has(x.decision_id)?'<button type="button" class="secondary reverseRuleBtn" data-merchant="'+esc(x.merchant_key)+'">Undo approval</button>':"";
    return '<div class="mem"><div class="row"><b>'+esc(x.merchant_key)+'</b><b style="color:'+(approved?'#26734d':reversed?'#64748b':'#a45b16')+'">'+status+'</b></div><div class="muted">'+esc(x.flow_type)+' · '+esc(names[x.canonical_category_id]||x.canonical_category_id)+' → '+esc(names[x.candidate_category_id]||x.candidate_category_id)+'</div><div class="muted">'+esc(date)+'</div>'+action+'</div>';
   }).join("");
 
