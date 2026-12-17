@@ -356,7 +356,14 @@ async function performLookup({automatic=false}={}){
  const seq=++lookupSequence;
  if(!raw){$("lookupStatus").textContent="Enter a notification first.";return;}
  const merchant=$("pvMerchant").textContent;
- if(merchant==="Not detected"){$("category").value="";$("lookupStatus").textContent="Merchant not detected. Keep this notification in Review; do not guess a category.";return;}
+ if(merchant==="Not detected"){
+  $("category").value="";
+  $("aliasBox").classList.add("hidden");
+  $("aliasStatus").textContent="";
+  $("lookupStatus").textContent="LOOKUP NOT RUN: no Merchant or Merchant reference was extracted from this notification. Verified aliases are saved under existing Merchant Memory, but they cannot be searched until a merchant name is extracted. Keep this notification in Review; do not guess a merchant or category.";
+  setReview("NEEDS REVIEW",[...getReviewReasons(),"Merchant extraction is required before alias lookup"]);
+  return;
+ }
  const btn=$("lookup");
  if(!automatic)btn.disabled=true;
  $("lookupStatus").textContent=automatic?"Checking learned merchant automatically…":"Searching DEV Merchant Memory…";
